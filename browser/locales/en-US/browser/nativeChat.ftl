@@ -53,6 +53,8 @@ native-chat-missing-key = Add your provider’s API key in Settings.
 native-chat-empty-response = The provider returned no text. Check the model ID or try again.
 # $status (number) is the HTTP response status code.
 native-chat-request-error = The provider returned HTTP { $status }. Check your settings and try again.
+# $message (string) is the error message sent by the provider, usually in English.
+native-chat-provider-error = The provider returned an error: { $message }
 native-chat-network-error = Could not reach the provider. Check the API base URL and your connection, then try again.
 native-chat-timeout = The provider did not reply within two minutes. Try again or choose another model.
 native-chat-storage-error = Could not save chat data. Check that your profile and password manager are available.
@@ -75,3 +77,31 @@ native-chat-screenshot =
 native-chat-capturing = Capturing the visible page…
 native-chat-screenshot-sent = Screenshot · answer the visible question
 native-chat-screenshot-error = Could not capture this page. Wait for it to finish loading, then try again.
+native-chat-autofill =
+    .title = Answer and fill in the quiz on this page (Alt+A)
+    .aria-label = Answer and fill in the quiz questions on this page
+native-chat-autofill-sent = Autofill · answer the quiz questions on this page
+native-chat-autofill-reading = Reading the questions on this page…
+# $done (number) is how many questions have been answered so far.
+# $total (number) is how many questions were found on the page.
+native-chat-autofill-working = Answering questions… { $done } of { $total } done
+# $total (number) is how many questions were filled in.
+native-chat-autofill-done =
+    { $total ->
+        [one] Filled in 1 question. Check the answer before you submit.
+       *[other] Filled in { $total } questions. Check the answers before you submit.
+    }
+# $failed (number) is how many questions were not filled in completely.
+# $total (number) is how many questions were found on the page.
+native-chat-autofill-partial = { $failed } of { $total } questions could not be filled in completely. The reply lists what was entered.
+native-chat-autofill-none = No quiz questions to fill in were found on this page. Open a quiz attempt, then try again.
+# $number (string) is the question number shown on the page.
+# $answer (string) is the answer that was filled in.
+native-chat-autofill-line = Question { $number }: { $answer }
+# $number (string) is the question number shown on the page.
+# $answer (string) is the answer that was filled in.
+# $count (number) is how many answer fields of the question were not filled in.
+# $total (number) is how many answer fields the question has.
+native-chat-autofill-line-partial = Question { $number }: { $answer } ({ $count } of { $total } answer fields not filled in)
+# $number (string) is the question number shown on the page.
+native-chat-autofill-line-failed = Question { $number }: no answer could be filled in.

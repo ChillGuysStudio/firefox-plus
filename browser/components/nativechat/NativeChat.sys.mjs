@@ -11,6 +11,7 @@ import {
   getOpenCodeModels,
   getOpenCodeV2Models,
   isOpenCodeProvider,
+  modelAcceptsImages,
   pairOpenCodeV2,
   parseOpenCodePairLink,
   requestReply,
@@ -27,6 +28,32 @@ import {
   capturePage,
   SCREENSHOT_PROMPT,
 } from "moz-src:///browser/components/nativechat/NativeChatScreenshot.sys.mjs";
+import {
+  AUTOFILL_SYSTEM_PROMPT,
+  collectQuestions,
+  describeAnswers,
+  solveQuestion,
+} from "moz-src:///browser/components/nativechat/NativeChatQuiz.sys.mjs";
+
+const QUIZ_CONCURRENCY = 3;
+const REQUEST_TIMEOUT_MS = 120000;
+const MAX_ERROR_LENGTH = 300;
+const STOPPING_STATUSES = new Set([401, 403, 429]);
+
+async function mapLimited(items, limit, task) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await task(items[index]);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker)
+  );
+  return results;
+}
 
 /** Manages a floating chat in browser chrome, independently of web content. */
 export class NativeChat {
@@ -77,6 +104,7 @@ export class NativeChat {
     listen(this.element("screenshot"), "click", () =>
       this.send({ screenshot: true })
     );
+    listen(this.element("autofill"), "click", () => this.autofill());
     listen(this.element("setup"), "click", () => this.toggleSettings());
     listen(this.element("reset-position"), "click", () => this.resetPosition());
     for (const name of ["chatOpacity", "buttonOpacity"]) {
@@ -197,6 +225,11 @@ export class NativeChat {
       this.document.getElementById("cmd_nativeChatResetPosition"),
       "command",
       () => this.resetPosition()
+    );
+    listen(
+      this.document.getElementById("cmd_nativeChatAutofill"),
+      "command",
+      () => this.autofill()
     );
     listen(
       this.window,
@@ -749,7 +782,18 @@ export class NativeChat {
       "native-chat-opencode-auth-error",
       "native-chat-opencode-v2-auth-error",
       "native-chat-opencode-v2-pair-error",
+      "native-chat-autofill-none",
     ];
+    const detail = error.cause?.message;
+    if (error.message === "native-chat-request-error" && detail) {
+      this.status("native-chat-provider-error", true, {
+        message:
+          detail.length > MAX_ERROR_LENGTH
+            ? `${detail.slice(0, MAX_ERROR_LENGTH - 1)}…`
+            : detail,
+      });
+      return;
+    }
     this.status(
       known.includes(error.message) ? error.message : fallback,
       true,
@@ -807,6 +851,7 @@ export class NativeChat {
     this.element("stop").hidden = !busy;
     this.element("input").disabled = busy;
     this.element("screenshot").disabled = busy;
+    this.element("autofill").disabled = busy;
     this.element("panel").setAttribute("aria-busy", String(busy));
   }
 
@@ -914,6 +959,197 @@ export class NativeChat {
         }
       }
     }
+  }
+
+  /**
+   * Answers the quiz questions on the selected page with the model, fills the
+   * answers into the page, and adds a summary of them to the conversation.
+   */
+  async autofill() {
+    const browser = this.window.gBrowser.selectedBrowser;
+    const windowGlobal = browser.browsingContext?.currentWindowGlobal;
+    await this.ready;
+    if (this.abortController || this.destroyed) {
+      return;
+    }
+    const controller = new this.window.AbortController();
+    this.abortController = controller;
+    const active = () => this.abortController === controller && !this.destroyed;
+    this.setBusy(true);
+    try {
+      await this.open();
+      if (!this.element("settings").hidden) {
+        await this.toggleSettings();
+      }
+      const settings = NativeChatStore.getSettings();
+      const key = await NativeChatStore.getKey(settings.endpoint);
+      buildRequest(settings, key, [{ role: "user", content: "" }], null);
+      if (!active()) {
+        return;
+      }
+      this.status("native-chat-autofill-reading");
+      if (browser.browsingContext?.currentWindowGlobal !== windowGlobal) {
+        throw new Error("native-chat-autofill-none");
+      }
+      const entries = await collectQuestions(browser);
+      if (!active()) {
+        return;
+      }
+      if (!entries.length) {
+        throw new Error("native-chat-autofill-none");
+      }
+      this.appendMessage({
+        role: "user",
+        content: await this.document.l10n.formatValue(
+          "native-chat-autofill-sent"
+        ),
+      });
+      const total = entries.length;
+      let done = 0;
+      const progress = () =>
+        this.status("native-chat-autofill-working", false, { done, total });
+      progress();
+      let images = null;
+      if (entries.some(entry => entry.question.image)) {
+        images = await modelAcceptsImages(
+          settings,
+          key,
+          controller.signal
+        ).catch(() => null);
+        if (!active()) {
+          return;
+        }
+      }
+      let stopError = null;
+      const request = async (prompt, image) => {
+        if (stopError) {
+          throw stopError;
+        }
+        const signal = this.window.AbortSignal.any([
+          controller.signal,
+          this.window.AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ]);
+        try {
+          return await requestReply(
+            settings,
+            key,
+            [{ role: "user", content: prompt }],
+            signal,
+            image,
+            {
+              isPrivate: this.isPrivate,
+              systemPrompt: AUTOFILL_SYSTEM_PROMPT,
+              freshSession: true,
+              noTools: true,
+            }
+          );
+        } catch (error) {
+          if (
+            error?.name === "TimeoutError" ||
+            signal.reason?.name === "TimeoutError"
+          ) {
+            throw new Error("native-chat-timeout");
+          }
+          if (
+            STOPPING_STATUSES.has(error?.cause?.status) ||
+            error?.message?.endsWith("-auth-error")
+          ) {
+            stopError ??= error;
+          }
+          throw error;
+        }
+      };
+      const outcomes = await mapLimited(
+        entries,
+        QUIZ_CONCURRENCY,
+        async entry => {
+          let outcome;
+          try {
+            outcome = await solveQuestion(entry, {
+              request,
+              window: this.window,
+              signal: controller.signal,
+              images: images !== false,
+            });
+          } catch (error) {
+            if (!active()) {
+              throw error;
+            }
+            outcome = {
+              question: entry.question,
+              answers: {},
+              unfilled: entry.question.fields.map(field => field.id),
+              error,
+            };
+          }
+          done++;
+          if (active()) {
+            progress();
+          }
+          return outcome;
+        }
+      );
+      if (!active()) {
+        return;
+      }
+      const failures = outcomes.filter(outcome => outcome.error);
+      if (failures.length === outcomes.length) {
+        throw failures[0].error;
+      }
+      this.appendMessage({
+        role: "assistant",
+        content: await this.describeAutofill(outcomes),
+      });
+      const incomplete = outcomes.filter(
+        outcome => outcome.error || outcome.unfilled.length
+      ).length;
+      if (incomplete) {
+        this.status("native-chat-autofill-partial", true, {
+          failed: incomplete,
+          total,
+        });
+      } else {
+        this.status("native-chat-autofill-done", false, { total });
+      }
+    } catch (error) {
+      if (active()) {
+        this.showError(error);
+      }
+    } finally {
+      if (active()) {
+        this.abortController = null;
+        this.setBusy(false);
+      }
+    }
+  }
+
+  async describeAutofill(outcomes) {
+    const requests = outcomes.map(({ question, answers, unfilled, error }) => {
+      const answered = describeAnswers(question, answers);
+      if (error || !answered.length) {
+        return {
+          id: "native-chat-autofill-line-failed",
+          args: { number: question.number },
+        };
+      }
+      const answer = answered.map(item => item.text).join("; ");
+      if (unfilled.length) {
+        return {
+          id: "native-chat-autofill-line-partial",
+          args: {
+            number: question.number,
+            answer,
+            count: unfilled.length,
+            total: question.fields.length,
+          },
+        };
+      }
+      return {
+        id: "native-chat-autofill-line",
+        args: { number: question.number, answer },
+      };
+    });
+    return (await this.document.l10n.formatValues(requests)).join("\n");
   }
 
   stop() {

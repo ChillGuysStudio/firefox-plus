@@ -13,8 +13,10 @@ export const OPENCODE_V2_DEFAULT_URL = "http://127.0.0.1:49374";
 export const OPENCODE_PROVIDERS = new Set(["opencode", "opencode-v2"]);
 
 const OPENCODE_V2_POLL_INTERVAL_MS = 1000;
+const FRESH_SESSION_TITLE = "Native Chat Quiz";
 const OPENCODE_V2_WAIT_TIMEOUT_MS = 120000;
 
+const NO_TOOLS_PERMISSIONS = [{ action: "*", resource: "*", effect: "deny" }];
 const sessionCache = new Map();
 
 export function isOpenCodeProvider(provider) {
@@ -222,8 +224,16 @@ async function openCodeFetch(base, apiKey, path, options = {}) {
         { cause: { status: 401 } }
       );
     }
+    let message;
+    try {
+      const body = await response.json();
+      message = body?.message ?? body?.error?.message ?? body?.data?.message;
+    } catch {}
     throw new Error("native-chat-request-error", {
-      cause: { status: response.status },
+      cause: {
+        status: response.status,
+        message: typeof message === "string" ? message : undefined,
+      },
     });
   }
   if (response.status === 204) {
@@ -233,22 +243,31 @@ async function openCodeFetch(base, apiKey, path, options = {}) {
   return text ? JSON.parse(text) : {};
 }
 
-async function ensureOpenCodeV1Session(base, apiKey, signal, sessionKey) {
-  const existing = sessionCache.get(sessionKey);
-  if (existing) {
-    return existing;
-  }
+async function createOpenCodeV1Session(base, apiKey, signal, title) {
   const data = await openCodeFetch(base, apiKey, "/session", {
     method: "POST",
-    body: { title: "Native Chat" },
+    body: { title },
     signal,
     isV2: false,
   });
   if (!data?.id) {
     throw new Error("native-chat-empty-response");
   }
-  sessionCache.set(sessionKey, data.id);
   return data.id;
+}
+
+async function ensureOpenCodeV1Session(base, apiKey, signal, sessionKey) {
+  const existing = sessionCache.get(sessionKey);
+  if (existing) {
+    return existing;
+  }
+  const id = await createOpenCodeV1Session(base, apiKey, signal, "Native Chat");
+  sessionCache.set(sessionKey, id);
+  return id;
+}
+
+function deleteOpenCodeSession(base, apiKey, path, isV2) {
+  openCodeFetch(base, apiKey, path, { method: "DELETE", isV2 }).catch(() => {});
 }
 
 export async function requestOpenCodeV1Reply(
@@ -268,6 +287,9 @@ export async function requestOpenCodeV1Reply(
     image,
     options.systemPrompt
   );
+  if (options.noTools) {
+    request.body.tools = { "*": false };
+  }
 
   await openCodeFetch(base, apiKey, "/global/health", {
     method: "GET",
@@ -275,12 +297,10 @@ export async function requestOpenCodeV1Reply(
     isV2: false,
   });
 
-  let sessionId = await ensureOpenCodeV1Session(
-    base,
-    apiKey,
-    signal,
-    sessionKey
-  );
+  const fresh = !!options.freshSession;
+  let sessionId = fresh
+    ? await createOpenCodeV1Session(base, apiKey, signal, FRESH_SESSION_TITLE)
+    : await ensureOpenCodeV1Session(base, apiKey, signal, sessionKey);
   let data;
   try {
     data = await openCodeFetch(
@@ -295,7 +315,7 @@ export async function requestOpenCodeV1Reply(
       }
     );
   } catch (error) {
-    if (error.cause?.status === 404) {
+    if (!fresh && error.cause?.status === 404) {
       sessionCache.delete(sessionKey);
       sessionId = await ensureOpenCodeV1Session(
         base,
@@ -317,8 +337,26 @@ export async function requestOpenCodeV1Reply(
     } else {
       throw error;
     }
+  } finally {
+    if (fresh) {
+      deleteOpenCodeSession(
+        base,
+        apiKey,
+        `/session/${encodeURIComponent(sessionId)}`,
+        false
+      );
+    }
   }
 
+  const failure = data?.info?.error;
+  if (failure) {
+    throw new Error("native-chat-request-error", {
+      cause: {
+        status: failure.data?.statusCode,
+        message: failure.data?.message ?? failure.name,
+      },
+    });
+  }
   const parts = Array.isArray(data?.parts) ? data.parts : [];
   const text = parts
     .filter(part => part?.type === "text" && typeof part.text === "string")
@@ -332,14 +370,16 @@ export async function requestOpenCodeV1Reply(
   return text;
 }
 
-async function ensureOpenCodeV2Session(base, apiKey, signal, sessionKey) {
-  const existing = sessionCache.get(sessionKey);
-  if (existing) {
-    return existing;
-  }
+async function createOpenCodeV2Session(
+  base,
+  apiKey,
+  signal,
+  title,
+  permissions = null
+) {
   const data = await openCodeFetch(base, apiKey, "/api/session", {
     method: "POST",
-    body: { title: "Native Chat" },
+    body: permissions ? { title, permissions } : { title },
     signal,
     isV2: true,
   });
@@ -347,6 +387,15 @@ async function ensureOpenCodeV2Session(base, apiKey, signal, sessionKey) {
   if (!id) {
     throw new Error("native-chat-empty-response");
   }
+  return id;
+}
+
+async function ensureOpenCodeV2Session(base, apiKey, signal, sessionKey) {
+  const existing = sessionCache.get(sessionKey);
+  if (existing) {
+    return existing;
+  }
+  const id = await createOpenCodeV2Session(base, apiKey, signal, "Native Chat");
   sessionCache.set(sessionKey, id);
   return id;
 }
@@ -427,13 +476,45 @@ export async function requestOpenCodeV2Reply(
     isV2: true,
   });
 
-  let sessionId = await ensureOpenCodeV2Session(
-    base,
-    apiKey,
-    signal,
-    sessionKey
-  );
+  const fresh = !!options.freshSession;
+  const sessionId = fresh
+    ? await createOpenCodeV2Session(
+        base,
+        apiKey,
+        signal,
+        FRESH_SESSION_TITLE,
+        options.noTools ? NO_TOOLS_PERMISSIONS : null
+      )
+    : await ensureOpenCodeV2Session(base, apiKey, signal, sessionKey);
+  try {
+    return await requestOpenCodeV2SessionReply(
+      base,
+      apiKey,
+      request,
+      signal,
+      sessionId,
+      fresh ? null : sessionKey
+    );
+  } finally {
+    if (fresh) {
+      deleteOpenCodeSession(
+        base,
+        apiKey,
+        `/api/session/${encodeURIComponent(sessionId)}`,
+        true
+      );
+    }
+  }
+}
 
+async function requestOpenCodeV2SessionReply(
+  base,
+  apiKey,
+  request,
+  signal,
+  sessionId,
+  sessionKey
+) {
   const sendPrompt = async id => {
     if (request.body.model) {
       await openCodeFetch(
@@ -476,7 +557,7 @@ export async function requestOpenCodeV2Reply(
   try {
     await sendPrompt(sessionId);
   } catch (error) {
-    if (error.cause?.status === 404) {
+    if (sessionKey && error.cause?.status === 404) {
       sessionCache.delete(sessionKey);
       sessionId = await ensureOpenCodeV2Session(
         base,
@@ -504,7 +585,9 @@ export async function requestOpenCodeV2Reply(
     : [];
   const idle = messageList.find(message => message.type === "idle");
   if (idle?.error?.message) {
-    throw new Error(idle.error.message);
+    throw new Error("native-chat-request-error", {
+      cause: { status: idle.error.status, message: idle.error.message },
+    });
   }
   if (idle?.outcome === "failed") {
     throw new Error("native-chat-empty-response");
@@ -558,6 +641,40 @@ export async function getOpenCodeModels(endpoint, apiKey, signal) {
     }
   }
   return { models, defaultModel };
+}
+
+/**
+ * Returns whether the configured OpenCode v2 model, or the server's default
+ * model, accepts images, or null when the server does not say.
+ *
+ * @param {object} settings
+ * @param {string} apiKey
+ * @param {AbortSignal} signal
+ * @returns {Promise<boolean|null>}
+ */
+export async function openCodeV2AcceptsImages(settings, apiKey, signal) {
+  const model = settings.model.trim();
+  let info;
+  if (model) {
+    const ref = parseModelRef(model);
+    const data = await openCodeFetch(settings.endpoint, apiKey, "/api/model", {
+      signal,
+      isV2: true,
+    });
+    info = (Array.isArray(data?.data) ? data.data : []).find(
+      item => item?.providerID === ref.providerID && item.id === ref.id
+    );
+  } else {
+    const data = await openCodeFetch(
+      settings.endpoint,
+      apiKey,
+      "/api/model/default",
+      { signal, isV2: true }
+    );
+    info = data?.data;
+  }
+  const input = info?.capabilities?.input;
+  return Array.isArray(input) ? input.includes("image") : null;
 }
 
 export async function getOpenCodeV2Models(endpoint, apiKey, signal) {

@@ -19,6 +19,29 @@ page scripts disabled, and excludes the chat and browser controls. Choose a
 model that accepts images. The screenshot is sent only for that request and is
 never saved in conversation history. A typed draft stays in the composer.
 
+**Alt+A**, or the checklist button in the composer, answers the Moodle quiz
+questions on the page and fills in the answers. It supports multiple choice
+(one or several answers), true/false, short answer, numerical, the three
+calculated types, essay (plain text, TinyMCE or Atto), matching, random
+short-answer matching, select missing words, embedded answers (Cloze), drag and
+drop into text, drag and drop onto image, drag and drop markers, and ordering.
+Each question is sent in its own request, up to three at a time. The model
+replies with a JSON object that gives an answer for each field. A reply that
+cannot be used is asked for again once. Questions that show a picture send a
+capture of the question too. Drop zones and draggable items are labelled in the
+capture, and marker questions get a pixel grid, so choose a model that accepts
+images. Answers are entered the way a student would: by clicking and typing,
+with Moodle's keyboard controls for drag and drop items, and by dragging
+markers with the mouse. Moodle saves them when you change page or submit.
+Finished and read-only questions are left unchanged. The chat lists what was
+filled in; check the answers before you submit. With OpenCode, each question
+uses a new session that is deleted afterwards. The session has every tool
+denied, so text on a quiz page cannot make the agent run commands or edit
+files. If the selected OpenCode v2 model does not accept images, questions are
+sent without their picture and the model is told so. When the provider refuses
+a request, for example because a usage limit was reached, the chat shows its
+message and the remaining questions are not sent.
+
 Lost the button? Press **Alt+Shift+R**, or open **Settings > Appearance > Reset
 button position**. This restores it to the bottom-right corner, unhides it, and
 resets button opacity to 60%. On macOS these shortcuts use the Option key.
@@ -42,11 +65,12 @@ Settings save automatically as you make changes.
 Press **Enter** to send and **Shift+Enter** for a new line. **Stop** cancels the
 current request. **New** or `/reset` clears the conversation, resets provider session state,
 and cancels any pending reply. Responses render as selectable plain text, including code and
-math notation. The clipboard disguise, DOM quiz autofill, and arbitrary file attachments
-are outside this port.
+math notation. The clipboard disguise and arbitrary file attachments are outside
+this port.
 
 Messages go directly to the configured provider only when sent. The browser
-includes a page screenshot only when you use the camera button or Alt+Q. API keys are stored
+includes a page screenshot only when you use the camera button or Alt+Q, and
+quiz questions only when you use autofill. API keys are stored
 in Firefox's encrypted password manager, scoped to each API base URL. Requests
 omit cookies and referrers and reject redirects. Normal windows share the last
 100 messages through `native-chat-history.json` in the Firefox profile. Private

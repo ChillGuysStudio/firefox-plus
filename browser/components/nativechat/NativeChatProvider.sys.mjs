@@ -14,6 +14,7 @@ import {
   resetOpenCodeSessions,
   getOpenCodeModels,
   getOpenCodeV2Models,
+  openCodeV2AcceptsImages,
 } from "moz-src:///browser/components/nativechat/NativeChatOpenCode.sys.mjs";
 import {
   CHAT_SYSTEM_PROMPT,
@@ -244,6 +245,22 @@ export function buildRequest(
   return { url, headers, body };
 }
 
+/**
+ * Returns whether the configured model accepts images, or null when the
+ * provider does not say.
+ *
+ * @param {object} settings
+ * @param {string} apiKey
+ * @param {AbortSignal} signal
+ * @returns {Promise<boolean|null>}
+ */
+export async function modelAcceptsImages(settings, apiKey, signal) {
+  if (settings.provider === "opencode-v2") {
+    return openCodeV2AcceptsImages(settings, apiKey, signal);
+  }
+  return null;
+}
+
 export async function requestReply(
   settings,
   apiKey,
@@ -288,8 +305,16 @@ export async function requestReply(
     signal,
   });
   if (!response.ok) {
+    let message;
+    try {
+      const body = await response.json();
+      message = body?.error?.message ?? body?.message;
+    } catch {}
     throw new Error("native-chat-request-error", {
-      cause: { status: response.status },
+      cause: {
+        status: response.status,
+        message: typeof message === "string" ? message : undefined,
+      },
     });
   }
   const data = await response.json();

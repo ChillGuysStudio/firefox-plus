@@ -2,3 +2,6 @@
 support-files = ["file_restricted.html"]
 
 ["browser_nativeChat.js"]
+
+["browser_nativeChat_quiz.js"]
+support-files = ["file_quiz.html"]
