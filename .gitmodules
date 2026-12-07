@@ -1,0 +1,4 @@
+[submodule "moodle-example"]
+	path = moodle-example
+	url = git@github.com:ChillGuysStudio/moodle-example.git
+	branch = main
