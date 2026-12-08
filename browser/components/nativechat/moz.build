@@ -4,12 +4,14 @@
 
 MOZ_SRC_FILES += [
     "NativeChat.sys.mjs",
+    "NativeChatAttachments.sys.mjs",
     "NativeChatOpenCode.sys.mjs",
     "NativeChatProvider.sys.mjs",
     "NativeChatQuiz.sys.mjs",
     "NativeChatQuizChild.sys.mjs",
     "NativeChatQuizParent.sys.mjs",
     "NativeChatScreenshot.sys.mjs",
+    "NativeChatSelect.sys.mjs",
     "NativeChatStore.sys.mjs",
 ]
 

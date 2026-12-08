@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { drawBadge } from "moz-src:///browser/components/nativechat/NativeChatScreenshot.sys.mjs";
+
 export const QUIZ_ACTOR = "NativeChatQuiz";
 
 export const AUTOFILL_SYSTEM_PROMPT = `You fill in online quiz questions for a program that enters the answers into the page. Each question has answer fields named F1, F2 and so on. In the question text, [F1] marks where field F1 is answered.
@@ -476,25 +478,6 @@ function niceStep(span) {
       step => step >= target
     ) ?? 1000
   );
-}
-
-function drawBadge(context, text, x, y, scale, colors, onCorner = false) {
-  context.font = `bold ${Math.round(12 * scale)}px sans-serif`;
-  const padding = 3 * scale;
-  const width = context.measureText(text).width + padding * 2;
-  const height = 16 * scale;
-  if (onCorner) {
-    x -= width / 2;
-    y -= height / 2;
-  }
-  context.fillStyle = colors.background;
-  context.fillRect(x, y, width, height);
-  context.strokeStyle = colors.border;
-  context.lineWidth = Math.max(1, scale);
-  context.strokeRect(x, y, width, height);
-  context.fillStyle = colors.text;
-  context.textBaseline = "middle";
-  context.fillText(text, x + padding, y + height / 2);
 }
 
 /**

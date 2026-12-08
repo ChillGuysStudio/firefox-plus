@@ -16,8 +16,21 @@ resized. Resize the chat using its bottom corner.
 **Alt+Q** captures the visible page and answers the question in it. There is also
 a camera button in the composer. The capture uses Firefox's renderer, works with
 page scripts disabled, and excludes the chat and browser controls. Choose a
-model that accepts images. The screenshot is sent only for that request and is
-never saved in conversation history. A typed draft stays in the composer.
+model that accepts images. The screenshot is sent only for that request. The
+chat shows a small preview of it in the message; click the preview to enlarge
+it. The preview is saved with the conversation, but the full screenshot is not.
+A typed draft stays in the composer.
+
+**Alt+Shift+Q**, or clicking anywhere on a page four times quickly, answers the
+visible question and also selects the answer on the page. This works on any
+website. Before capturing, the browser finds the answer controls in view:
+radio buttons, checkboxes, text fields, dropdowns, and custom controls marked
+as radio buttons, checkboxes or options. It outlines and labels them F1, F2 and
+so on in the screenshot, and lists them in the message. The model replies with
+the answer and the labels to select, the text to enter, and the dropdown options
+to pick. These are set on the page without focusing anything, so no focus ring
+appears, and the chat lists what was selected. Controls outside the viewport and
+in frames are not included, and only a single question is answered.
 
 **Alt+A**, or the checklist button in the composer, answers the Moodle quiz
 questions on the page and fills in the answers. It supports multiple choice
@@ -63,18 +76,35 @@ or password field; the browser will automatically redeem the code and store the 
 Settings save automatically as you make changes.
 
 Press **Enter** to send and **Shift+Enter** for a new line. **Stop** cancels the
-current request. **New** or `/reset` clears the conversation, resets provider session state,
-and cancels any pending reply. Responses render as selectable plain text, including code and
-math notation. The clipboard disguise and arbitrary file attachments are outside
-this port.
+current request. **Alt+R**, **New** or `/reset` clears the conversation, removes
+its attached files, resets provider session state, and cancels any pending reply.
+Responses render as selectable plain text, including code and math notation. The
+clipboard disguise is outside this port.
+
+Attach files with the paperclip button, by dropping them on the chat, or by
+pasting them into the message box. Any file up to 20 MB is accepted, and a
+message can be just files. Files stay in the conversation until you reset it:
+they are sent again with every later message, so the model can keep referring to
+them. Text files, source code and data such as CSV or JSON are sent as text, and
+so is the text of Word, Excel, PowerPoint and OpenDocument files. Images and PDFs
+are sent as files to models that read them: images to every provider, PDFs to
+OpenAI, Google, Anthropic, OpenRouter and OpenCode, and audio and video to
+Google. OpenCode v2 reports which of these its selected model reads. For any
+other file, the model is told the name and type of the file and that it cannot
+read it. OpenCode keeps the files in its session, so they are sent only once;
+when a new session starts, for example after a restart, the earlier messages
+and their files are sent again. Large files make every request bigger, so reset
+the chat when you no longer need them.
 
 Messages go directly to the configured provider only when sent. The browser
 includes a page screenshot only when you use the camera button or Alt+Q, and
 quiz questions only when you use autofill. API keys are stored
 in Firefox's encrypted password manager, scoped to each API base URL. Requests
 omit cookies and referrers and reject redirects. Normal windows share the last
-100 messages through `native-chat-history.json` in the Firefox profile. Private
-windows start with an empty conversation and never save their messages or button
+100 messages through `native-chat-history.json` in the Firefox profile, and
+their attached files in the `native-chat-attachments` folder next to it. Messages
+with files are kept longer than older messages without them. Private windows
+start with an empty conversation and never save their messages, files or button
 positions. Closing a private window discards its conversation. Provider settings
 and saved credentials belong to the profile.
 

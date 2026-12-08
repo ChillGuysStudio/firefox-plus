@@ -4,6 +4,10 @@
 
 import { JSONFile } from "resource://gre/modules/JSONFile.sys.mjs";
 import {
+  ATTACHMENT_KINDS,
+  attachmentInfo,
+} from "moz-src:///browser/components/nativechat/NativeChatAttachments.sys.mjs";
+import {
   isOpenCodeProvider,
   normalizeEndpoint,
   pairOpenCodeV2,
@@ -22,8 +26,102 @@ export const HISTORY_TOPIC = "firefox-plus-native-chat-history-changed";
 export const MAX_MESSAGES = 100;
 export const DEFAULT_APPEARANCE = { chatOpacity: 95, buttonOpacity: 60 };
 export const APPEARANCE_PREF = PREF;
+const ATTACHMENT_ID = /^[0-9a-f-]{36}$/;
+const PREVIEW = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+const MAX_PREVIEW_LENGTH = 400000;
 let historyFile;
 let historyReady;
+
+function attachmentDir() {
+  return PathUtils.join(PathUtils.profileDir, "native-chat-attachments");
+}
+
+function attachmentIds(messages) {
+  return new Set(
+    messages.flatMap(message => message.attachments ?? []).map(({ id }) => id)
+  );
+}
+
+function cleanMessage(message) {
+  if (
+    !["user", "assistant"].includes(message?.role) ||
+    typeof message.content !== "string"
+  ) {
+    return null;
+  }
+  const attachments = Array.isArray(message.attachments)
+    ? message.attachments
+        .filter(
+          item =>
+            ATTACHMENT_ID.test(item?.id) &&
+            typeof item.name === "string" &&
+            typeof item.mimeType === "string" &&
+            ATTACHMENT_KINDS.includes(item.kind)
+        )
+        .map(attachmentInfo)
+    : [];
+  const clean = { role: message.role, content: message.content };
+  if (attachments.length) {
+    clean.attachments = attachments;
+  }
+  if (
+    typeof message.preview === "string" &&
+    message.preview.length <= MAX_PREVIEW_LENGTH &&
+    PREVIEW.test(message.preview)
+  ) {
+    clean.preview = message.preview;
+  }
+  return clean;
+}
+
+/**
+ * Keeps the newest MAX_MESSAGES messages. Older messages without attachments
+ * are dropped first, so files stay in the conversation until it is cleared.
+ *
+ * @param {object[]} messages
+ * @returns {object[]}
+ */
+export function trimMessages(messages) {
+  let excess = messages.length - MAX_MESSAGES;
+  if (excess <= 0) {
+    return messages;
+  }
+  const kept = messages.filter((message, index) => {
+    if (
+      excess > 0 &&
+      !message.attachments?.length &&
+      index < messages.length - 1
+    ) {
+      excess--;
+      return false;
+    }
+    return true;
+  });
+  return kept.slice(-MAX_MESSAGES);
+}
+
+async function removeAttachments(ids) {
+  for (const id of ids) {
+    await IOUtils.remove(PathUtils.join(attachmentDir(), id)).catch(() => {});
+  }
+}
+
+async function removeUnusedAttachments(messages) {
+  const used = attachmentIds(messages);
+  const children = await IOUtils.getChildren(attachmentDir()).catch(() => []);
+  await removeAttachments(
+    children.map(path => PathUtils.filename(path)).filter(id => !used.has(id))
+  );
+}
+
+function copyMessage(message) {
+  return message.attachments
+    ? {
+        ...message,
+        attachments: message.attachments.map(item => ({ ...item })),
+      }
+    : { ...message };
+}
 
 export const NativeChatStore = {
   getAppearance() {
@@ -140,26 +238,31 @@ export const NativeChatStore = {
         dataPostProcessor(data) {
           return {
             messages: Array.isArray(data?.messages)
-              ? data.messages
-                  .filter(
-                    message =>
-                      ["user", "assistant"].includes(message?.role) &&
-                      typeof message.content === "string"
-                  )
-                  .slice(-MAX_MESSAGES)
+              ? trimMessages(data.messages.map(cleanMessage).filter(Boolean))
               : [],
           };
         },
       });
-      historyReady = historyFile.load();
+      historyReady = historyFile
+        .load()
+        .then(() => removeUnusedAttachments(historyFile.data.messages));
     }
     await historyReady;
-    return historyFile.data.messages.map(message => ({ ...message }));
+    return historyFile.data.messages.map(copyMessage);
   },
 
   saveHistory(messages) {
-    historyFile.data = { messages: messages.slice(-MAX_MESSAGES) };
+    const previous = attachmentIds(historyFile.data.messages);
+    historyFile.data = {
+      messages: trimMessages(messages.map(cleanMessage).filter(Boolean)),
+    };
     historyFile.saveSoon();
+    if (!historyFile.data.messages.length) {
+      IOUtils.remove(attachmentDir(), { recursive: true }).catch(() => {});
+    } else {
+      const current = attachmentIds(historyFile.data.messages);
+      removeAttachments([...previous].filter(id => !current.has(id)));
+    }
     Services.obs.notifyObservers(
       null,
       HISTORY_TOPIC,
@@ -169,7 +272,43 @@ export const NativeChatStore = {
 
   appendMessage(message) {
     this.saveHistory([...historyFile.data.messages, message]);
-    return historyFile.data.messages.map(entry => ({ ...entry }));
+    return historyFile.data.messages.map(copyMessage);
+  },
+
+  /**
+   * Saves the contents of an attachment in the profile and returns its
+   * metadata for the history.
+   *
+   * @param {object} attachment From importAttachment.
+   * @returns {Promise<object>}
+   */
+  async saveAttachment(attachment) {
+    const id = Services.uuid.generateUUID().toString().slice(1, -1);
+    await IOUtils.makeDirectory(attachmentDir(), { permissions: 0o700 });
+    const path = PathUtils.join(attachmentDir(), id);
+    if (attachment.kind === "text") {
+      await IOUtils.writeUTF8(path, attachment.text);
+    } else {
+      await IOUtils.write(path, attachment.bytes);
+    }
+    return attachmentInfo({ ...attachment, id });
+  },
+
+  /**
+   * Reads the contents of a saved attachment.
+   *
+   * @param {object} attachment Metadata from the history.
+   * @returns {Promise<object>} The attachment with text or bytes.
+   */
+  async readAttachment(attachment) {
+    if (!ATTACHMENT_ID.test(attachment.id)) {
+      throw new Error("Invalid attachment");
+    }
+    const path = PathUtils.join(attachmentDir(), attachment.id);
+    if (attachment.kind === "text") {
+      return { ...attachment, text: await IOUtils.readUTF8(path) };
+    }
+    return { ...attachment, bytes: await IOUtils.read(path) };
   },
 
   getPosition() {

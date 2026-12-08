@@ -1,8 +1,12 @@
 [DEFAULT]
 firefox-appdir = "browser"
 
+["test_nativeChat_attachments.js"]
+
 ["test_nativeChat_provider.js"]
 
 ["test_nativeChat_quiz.js"]
+
+["test_nativeChat_select.js"]
 
 ["test_nativeChat_store.js"]

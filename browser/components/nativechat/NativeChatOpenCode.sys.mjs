@@ -7,6 +7,10 @@ import {
   CHAT_SYSTEM_PROMPT,
   SCREENSHOT_PROMPT,
 } from "moz-src:///browser/components/nativechat/NativeChatScreenshot.sys.mjs";
+import {
+  dataUrl,
+  splitAttachments,
+} from "moz-src:///browser/components/nativechat/NativeChatAttachments.sys.mjs";
 
 export const OPENCODE_DEFAULT_URL = "http://127.0.0.1:4096";
 export const OPENCODE_V2_DEFAULT_URL = "http://127.0.0.1:49374";
@@ -17,6 +21,7 @@ const FRESH_SESSION_TITLE = "Native Chat Quiz";
 const OPENCODE_V2_WAIT_TIMEOUT_MS = 120000;
 
 const NO_TOOLS_PERMISSIONS = [{ action: "*", resource: "*", effect: "deny" }];
+const DEFAULT_INPUTS = ["image", "pdf"];
 const sessionCache = new Map();
 
 export function isOpenCodeProvider(provider) {
@@ -130,18 +135,62 @@ function parseModelRef(modelString) {
   return result;
 }
 
+/**
+ * Returns the text and files of the latest user message. With replay, the
+ * earlier messages and their files are included too, for a new session.
+ *
+ * @param {object[]} messages
+ * @param {string[]} inputs
+ * @param {boolean} replay
+ * @returns {{text: string, files: object[]}}
+ */
+function promptContent(messages, inputs, replay) {
+  const index = messages.findLastIndex(message => message.role === "user");
+  if (index === -1) {
+    return { text: "", files: [] };
+  }
+  const latest = splitAttachments(messages[index], inputs);
+  const earlier = replay ? messages.slice(0, index) : [];
+  if (!earlier.length) {
+    return latest;
+  }
+  const files = [];
+  const transcript = earlier.map(message => {
+    const part = splitAttachments(message, inputs);
+    files.push(...part.files);
+    return `${message.role === "user" ? "User" : "Assistant"}: ${part.text}`;
+  });
+  return {
+    text: `Earlier messages in this conversation:\n\n${transcript.join("\n\n")}\n\nThe new message:\n\n${latest.text}`,
+    files: [...files, ...latest.files],
+  };
+}
+
+/**
+ * Builds the OpenCode request for the latest user message.
+ *
+ * @param {object} settings
+ * @param {string} apiKey
+ * @param {object[]} messages Messages whose attachments have text or base64.
+ * @param {object} [image] A screenshot sent with the message.
+ * @param {string} [systemPrompt]
+ * @param {object} [options]
+ * @param {string[]} [options.inputs] The attachment kinds sent as files.
+ * @param {boolean} [options.replay] Whether to include the earlier messages.
+ * @returns {object}
+ */
 export function buildOpenCodeRequest(
   settings,
   apiKey,
   messages,
   image = null,
-  systemPrompt = null
+  systemPrompt = null,
+  { inputs = DEFAULT_INPUTS, replay = false } = {}
 ) {
   const system =
     systemPrompt || (image ? SCREENSHOT_PROMPT : CHAT_SYSTEM_PROMPT);
   const model = settings.model.trim();
-  const latestMessage = messages.findLast(message => message.role === "user");
-  const text = latestMessage ? latestMessage.content : "";
+  const { text, files } = promptContent(messages, inputs, replay);
   const headers = { "Content-Type": "application/json" };
   const auth = createAuthHeader(apiKey);
   if (auth) {
@@ -149,7 +198,12 @@ export function buildOpenCodeRequest(
   }
 
   if (settings.provider === "opencode") {
-    const parts = [];
+    const parts = files.map(file => ({
+      type: "file",
+      mime: file.mimeType,
+      filename: file.name,
+      url: dataUrl(file),
+    }));
     if (image) {
       parts.push({
         type: "file",
@@ -175,13 +229,14 @@ export function buildOpenCodeRequest(
   }
 
   const body = { system, text };
+  if (files.length || image) {
+    body.files = files.map(file => ({ uri: dataUrl(file), name: file.name }));
+  }
   if (image) {
-    body.files = [
-      {
-        uri: `data:${image.mimeType};base64,${image.base64}`,
-        name: "screenshot.png",
-      },
-    ];
+    body.files.push({
+      uri: `data:${image.mimeType};base64,${image.base64}`,
+      name: "screenshot.png",
+    });
   }
   if (model) {
     const modelRef = parseModelRef(model);
@@ -259,11 +314,11 @@ async function createOpenCodeV1Session(base, apiKey, signal, title) {
 async function ensureOpenCodeV1Session(base, apiKey, signal, sessionKey) {
   const existing = sessionCache.get(sessionKey);
   if (existing) {
-    return existing;
+    return { id: existing, created: false };
   }
   const id = await createOpenCodeV1Session(base, apiKey, signal, "Native Chat");
   sessionCache.set(sessionKey, id);
-  return id;
+  return { id, created: true };
 }
 
 function deleteOpenCodeSession(base, apiKey, path, isV2) {
@@ -280,16 +335,20 @@ export async function requestOpenCodeV1Reply(
 ) {
   const base = settings.endpoint;
   const sessionKey = getSessionCacheKey(settings, options.isPrivate);
-  const request = buildOpenCodeRequest(
-    settings,
-    apiKey,
-    messages,
-    image,
-    options.systemPrompt
-  );
-  if (options.noTools) {
-    request.body.tools = { "*": false };
-  }
+  const build = replay => {
+    const request = buildOpenCodeRequest(
+      settings,
+      apiKey,
+      messages,
+      image,
+      options.systemPrompt,
+      { inputs: options.inputs ?? DEFAULT_INPUTS, replay }
+    );
+    if (options.noTools) {
+      request.body.tools = { "*": false };
+    }
+    return request;
+  };
 
   await openCodeFetch(base, apiKey, "/global/health", {
     method: "GET",
@@ -298,42 +357,35 @@ export async function requestOpenCodeV1Reply(
   });
 
   const fresh = !!options.freshSession;
-  let sessionId = fresh
-    ? await createOpenCodeV1Session(base, apiKey, signal, FRESH_SESSION_TITLE)
+  const session = fresh
+    ? {
+        id: await createOpenCodeV1Session(
+          base,
+          apiKey,
+          signal,
+          FRESH_SESSION_TITLE
+        ),
+        created: false,
+      }
     : await ensureOpenCodeV1Session(base, apiKey, signal, sessionKey);
+  let sessionId = session.id;
+  const post = (id, replay) =>
+    openCodeFetch(base, apiKey, `/session/${encodeURIComponent(id)}/message`, {
+      method: "POST",
+      body: build(replay).body,
+      signal,
+      isV2: false,
+    });
   let data;
   try {
-    data = await openCodeFetch(
-      base,
-      apiKey,
-      `/session/${encodeURIComponent(sessionId)}/message`,
-      {
-        method: "POST",
-        body: request.body,
-        signal,
-        isV2: false,
-      }
-    );
+    data = await post(sessionId, session.created);
   } catch (error) {
     if (!fresh && error.cause?.status === 404) {
       sessionCache.delete(sessionKey);
-      sessionId = await ensureOpenCodeV1Session(
-        base,
-        apiKey,
-        signal,
-        sessionKey
-      );
-      data = await openCodeFetch(
-        base,
-        apiKey,
-        `/session/${encodeURIComponent(sessionId)}/message`,
-        {
-          method: "POST",
-          body: request.body,
-          signal,
-          isV2: false,
-        }
-      );
+      sessionId = (
+        await ensureOpenCodeV1Session(base, apiKey, signal, sessionKey)
+      ).id;
+      data = await post(sessionId, true);
     } else {
       throw error;
     }
@@ -393,11 +445,11 @@ async function createOpenCodeV2Session(
 async function ensureOpenCodeV2Session(base, apiKey, signal, sessionKey) {
   const existing = sessionCache.get(sessionKey);
   if (existing) {
-    return existing;
+    return { id: existing, created: false };
   }
   const id = await createOpenCodeV2Session(base, apiKey, signal, "Native Chat");
   sessionCache.set(sessionKey, id);
-  return id;
+  return { id, created: true };
 }
 
 async function waitOpenCodeV2Session(base, apiKey, sessionId, signal) {
@@ -462,13 +514,15 @@ export async function requestOpenCodeV2Reply(
 ) {
   const base = settings.endpoint;
   const sessionKey = getSessionCacheKey(settings, options.isPrivate);
-  const request = buildOpenCodeRequest(
-    settings,
-    apiKey,
-    messages,
-    image,
-    options.systemPrompt
-  );
+  const build = replay =>
+    buildOpenCodeRequest(
+      settings,
+      apiKey,
+      messages,
+      image,
+      options.systemPrompt,
+      { inputs: options.inputs ?? DEFAULT_INPUTS, replay }
+    );
 
   await openCodeFetch(base, apiKey, "/api/info", {
     method: "GET",
@@ -477,22 +531,26 @@ export async function requestOpenCodeV2Reply(
   });
 
   const fresh = !!options.freshSession;
-  const sessionId = fresh
-    ? await createOpenCodeV2Session(
-        base,
-        apiKey,
-        signal,
-        FRESH_SESSION_TITLE,
-        options.noTools ? NO_TOOLS_PERMISSIONS : null
-      )
+  const session = fresh
+    ? {
+        id: await createOpenCodeV2Session(
+          base,
+          apiKey,
+          signal,
+          FRESH_SESSION_TITLE,
+          options.noTools ? NO_TOOLS_PERMISSIONS : null
+        ),
+        created: false,
+      }
     : await ensureOpenCodeV2Session(base, apiKey, signal, sessionKey);
+  const sessionId = session.id;
   try {
     return await requestOpenCodeV2SessionReply(
       base,
       apiKey,
-      request,
+      build,
       signal,
-      sessionId,
+      session,
       fresh ? null : sessionKey
     );
   } finally {
@@ -510,12 +568,14 @@ export async function requestOpenCodeV2Reply(
 async function requestOpenCodeV2SessionReply(
   base,
   apiKey,
-  request,
+  build,
   signal,
-  sessionId,
+  session,
   sessionKey
 ) {
-  const sendPrompt = async id => {
+  let sessionId = session.id;
+  const sendPrompt = async (id, replay) => {
+    const request = build(replay);
     if (request.body.model) {
       await openCodeFetch(
         base,
@@ -555,17 +615,14 @@ async function requestOpenCodeV2SessionReply(
   };
 
   try {
-    await sendPrompt(sessionId);
+    await sendPrompt(sessionId, session.created);
   } catch (error) {
     if (sessionKey && error.cause?.status === 404) {
       sessionCache.delete(sessionKey);
-      sessionId = await ensureOpenCodeV2Session(
-        base,
-        apiKey,
-        signal,
-        sessionKey
-      );
-      await sendPrompt(sessionId);
+      sessionId = (
+        await ensureOpenCodeV2Session(base, apiKey, signal, sessionKey)
+      ).id;
+      await sendPrompt(sessionId, true);
     } else {
       throw error;
     }
@@ -644,15 +701,16 @@ export async function getOpenCodeModels(endpoint, apiKey, signal) {
 }
 
 /**
- * Returns whether the configured OpenCode v2 model, or the server's default
- * model, accepts images, or null when the server does not say.
+ * Returns the attachment kinds that the configured OpenCode v2 model, or the
+ * server's default model, reads as files, or null when the server does not
+ * say.
  *
  * @param {object} settings
  * @param {string} apiKey
  * @param {AbortSignal} signal
- * @returns {Promise<boolean|null>}
+ * @returns {Promise<string[]|null>}
  */
-export async function openCodeV2AcceptsImages(settings, apiKey, signal) {
+export async function openCodeV2Inputs(settings, apiKey, signal) {
   const model = settings.model.trim();
   let info;
   if (model) {
@@ -674,7 +732,9 @@ export async function openCodeV2AcceptsImages(settings, apiKey, signal) {
     info = data?.data;
   }
   const input = info?.capabilities?.input;
-  return Array.isArray(input) ? input.includes("image") : null;
+  return Array.isArray(input)
+    ? ["image", "pdf", "audio", "video"].filter(kind => input.includes(kind))
+    : null;
 }
 
 export async function getOpenCodeV2Models(endpoint, apiKey, signal) {

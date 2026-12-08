@@ -14,8 +14,12 @@ import {
   resetOpenCodeSessions,
   getOpenCodeModels,
   getOpenCodeV2Models,
-  openCodeV2AcceptsImages,
+  openCodeV2Inputs,
 } from "moz-src:///browser/components/nativechat/NativeChatOpenCode.sys.mjs";
+import {
+  dataUrl,
+  splitAttachments,
+} from "moz-src:///browser/components/nativechat/NativeChatAttachments.sys.mjs";
 import {
   CHAT_SYSTEM_PROMPT,
   SCREENSHOT_PROMPT,
@@ -92,6 +96,19 @@ export const PROVIDER_DEFAULT_MODELS = {
   "opencode-v2": [{ value: "", label: "Server default model" }],
 };
 
+/** The attachment kinds each provider reads as files; others become notes. */
+export const PROVIDER_INPUTS = {
+  openai: ["image", "pdf"],
+  gemini: ["image", "pdf", "audio", "video"],
+  vertex: ["image", "pdf", "audio", "video"],
+  anthropic: ["image", "pdf"],
+  openrouter: ["image", "pdf"],
+  grok: ["image"],
+  custom: ["image"],
+  opencode: ["image", "pdf"],
+  "opencode-v2": ["image", "pdf"],
+};
+
 export async function getOpenAICompatibleModels(endpoint, apiKey, signal) {
   const headers = { "Content-Type": "application/json" };
   if (apiKey) {
@@ -132,12 +149,70 @@ export function normalizeEndpoint(value) {
   return url.href.replace(/\/+$/, "");
 }
 
+function openAIContent(message, image, inputs) {
+  const { text, files } = splitAttachments(message, inputs);
+  if (!image && !files.length) {
+    return text;
+  }
+  const content = text ? [{ type: "text", text }] : [];
+  for (const file of image ? [...files, image] : files) {
+    if (file.kind === "pdf") {
+      content.push({
+        type: "file",
+        file: { filename: file.name, file_data: dataUrl(file) },
+      });
+    } else {
+      content.push({
+        type: "image_url",
+        image_url: { url: `data:${file.mimeType};base64,${file.base64}` },
+      });
+    }
+  }
+  return content;
+}
+
+function geminiParts(message, image, inputs) {
+  const { text, files } = splitAttachments(message, inputs);
+  return [
+    ...(text ? [{ text }] : []),
+    ...(image ? [...files, image] : files).map(file => ({
+      inline_data: { mime_type: file.mimeType, data: file.base64 },
+    })),
+  ];
+}
+
+function anthropicContent(message, image, inputs) {
+  const { text, files } = splitAttachments(message, inputs);
+  if (!image && !files.length) {
+    return text;
+  }
+  return [
+    ...(image ? [...files, image] : files).map(file => ({
+      type: file.kind === "pdf" ? "document" : "image",
+      source: { type: "base64", media_type: file.mimeType, data: file.base64 },
+    })),
+    ...(text ? [{ type: "text", text }] : []),
+  ];
+}
+
+/**
+ * Builds the HTTP request for a conversation.
+ *
+ * @param {object} settings
+ * @param {string} apiKey
+ * @param {object[]} messages Messages whose attachments have text or base64.
+ * @param {object} [image] A screenshot sent with the last message.
+ * @param {string} [systemPrompt]
+ * @param {string[]} [inputs] The attachment kinds the model reads as files.
+ * @returns {object}
+ */
 export function buildRequest(
   settings,
   apiKey,
   messages,
   image = null,
-  systemPrompt = null
+  systemPrompt = null,
+  inputs = null
 ) {
   const base = normalizeEndpoint(settings.endpoint);
   const model = settings.model.trim();
@@ -158,36 +233,30 @@ export function buildRequest(
   const system =
     systemPrompt || (image ? QUIZ_SYSTEM_PROMPT : CHAT_SYSTEM_PROMPT);
 
+  const accepted = inputs ?? PROVIDER_INPUTS[settings.provider];
   if (isOpenCode) {
     return buildOpenCodeRequest(
       { ...settings, endpoint: base },
       apiKey,
       messages,
       image,
-      system
+      system,
+      { inputs: accepted }
     );
   }
 
   const headers = { "Content-Type": "application/json" };
-  const withImage = messages.map((message, index) => {
-    if (!image || index !== messages.length - 1) {
-      return message;
-    }
-    return {
-      ...message,
-      content: [
-        { type: "text", text: message.content },
-        {
-          type: "image_url",
-          image_url: { url: `data:${image.mimeType};base64,${image.base64}` },
-        },
-      ],
-    };
-  });
+  const imageFor = index => (index === messages.length - 1 ? image : null);
   let url = `${base}/chat/completions`;
   let body = {
     model,
-    messages: [{ role: "system", content: system }, ...withImage],
+    messages: [
+      { role: "system", content: system },
+      ...messages.map((message, index) => ({
+        role: message.role,
+        content: openAIContent(message, imageFor(index), accepted),
+      })),
+    ],
     stream: false,
   };
   if (["gemini", "vertex"].includes(settings.provider)) {
@@ -195,21 +264,9 @@ export function buildRequest(
     headers["x-goog-api-key"] = apiKey;
     body = {
       systemInstruction: { parts: [{ text: system }] },
-      contents: messages.map(({ role, content }, index) => ({
-        role: role === "assistant" ? "model" : "user",
-        parts: [
-          { text: content },
-          ...(image && index === messages.length - 1
-            ? [
-                {
-                  inline_data: {
-                    mime_type: image.mimeType,
-                    data: image.base64,
-                  },
-                },
-              ]
-            : []),
-        ],
+      contents: messages.map((message, index) => ({
+        role: message.role === "assistant" ? "model" : "user",
+        parts: geminiParts(message, imageFor(index), accepted),
       })),
     };
   } else if (settings.provider === "anthropic") {
@@ -219,30 +276,32 @@ export function buildRequest(
     body = {
       model,
       system,
-      messages: messages.map((message, index) =>
-        image && index === messages.length - 1
-          ? {
-              ...message,
-              content: [
-                {
-                  type: "image",
-                  source: {
-                    type: "base64",
-                    media_type: image.mimeType,
-                    data: image.base64,
-                  },
-                },
-                { type: "text", text: message.content },
-              ],
-            }
-          : message
-      ),
+      messages: messages.map((message, index) => ({
+        role: message.role,
+        content: anthropicContent(message, imageFor(index), accepted),
+      })),
       max_tokens: 8192,
     };
   } else if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
   return { url, headers, body };
+}
+
+/**
+ * Returns the attachment kinds the configured model reads as files, or null
+ * when the provider does not say.
+ *
+ * @param {object} settings
+ * @param {string} apiKey
+ * @param {AbortSignal} signal
+ * @returns {Promise<string[]|null>}
+ */
+export async function modelInputs(settings, apiKey, signal) {
+  if (settings.provider === "opencode-v2") {
+    return openCodeV2Inputs(settings, apiKey, signal);
+  }
+  return null;
 }
 
 /**
@@ -255,10 +314,8 @@ export function buildRequest(
  * @returns {Promise<boolean|null>}
  */
 export async function modelAcceptsImages(settings, apiKey, signal) {
-  if (settings.provider === "opencode-v2") {
-    return openCodeV2AcceptsImages(settings, apiKey, signal);
-  }
-  return null;
+  const inputs = await modelInputs(settings, apiKey, signal);
+  return inputs ? inputs.includes("image") : null;
 }
 
 export async function requestReply(
@@ -294,7 +351,14 @@ export async function requestReply(
     );
   }
 
-  const request = buildRequest(settings, apiKey, messages, image, system);
+  const request = buildRequest(
+    settings,
+    apiKey,
+    messages,
+    image,
+    system,
+    options.inputs
+  );
   const response = await fetch(request.url, {
     method: "POST",
     headers: request.headers,

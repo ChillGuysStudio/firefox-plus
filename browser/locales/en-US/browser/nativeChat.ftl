@@ -7,7 +7,7 @@ native-chat-launcher =
     .title = Chat (Alt+C). Drag to move.
     .aria-label = Open chat
 native-chat-new =
-    .title = New conversation
+    .title = New conversation (Alt+R)
     .aria-label = New conversation
 native-chat-settings-toggle =
     .title = Settings
@@ -76,10 +76,32 @@ native-chat-screenshot =
     .aria-label = Take a screenshot and answer the visible question
 native-chat-capturing = Capturing the visible page…
 native-chat-screenshot-sent = Screenshot · answer the visible question
+native-chat-snap-sent = Screenshot · answer and select it on the page
+# $items (string) is a list of the answers that were selected or entered.
+native-chat-selected = Selected on the page: { $items }
+native-chat-select-none = The answer could not be selected on the page. Select it yourself.
+native-chat-preview =
+    .title = Show the screenshot larger or smaller
+    .aria-label = Screenshot
 native-chat-screenshot-error = Could not capture this page. Wait for it to finish loading, then try again.
 native-chat-autofill =
     .title = Answer and fill in the quiz on this page (Alt+A)
     .aria-label = Answer and fill in the quiz questions on this page
+native-chat-attach =
+    .title = Attach files
+    .aria-label = Attach files
+native-chat-attach-title = Attach files
+native-chat-attachments =
+    .aria-label = Attached files
+# $name (string) is the name of an attached file.
+native-chat-remove-attachment =
+    .title = Remove { $name }
+    .aria-label = Remove { $name }
+# $name (string) is the name of the file.
+native-chat-attachment-too-large = { $name } is larger than 20 MB and was not attached.
+# $name (string) is the name of the file.
+native-chat-attachment-error = Could not read { $name }.
+native-chat-reset-done = Started a new conversation. Attached files were removed.
 native-chat-autofill-sent = Autofill · answer the quiz questions on this page
 native-chat-autofill-reading = Reading the questions on this page…
 # $done (number) is how many questions have been answered so far.

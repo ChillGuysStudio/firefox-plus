@@ -12,6 +12,7 @@ import {
   getOpenCodeV2Models,
   isOpenCodeProvider,
   modelAcceptsImages,
+  modelInputs,
   pairOpenCodeV2,
   parseOpenCodePairLink,
   requestReply,
@@ -21,15 +22,26 @@ import {
   APPEARANCE_PREF,
   DEFAULT_APPEARANCE,
   HISTORY_TOPIC,
-  MAX_MESSAGES,
   NativeChatStore,
+  trimMessages,
 } from "moz-src:///browser/components/nativechat/NativeChatStore.sys.mjs";
+import {
+  MAX_ATTACHMENT_SIZE,
+  importAttachment,
+} from "moz-src:///browser/components/nativechat/NativeChatAttachments.sys.mjs";
 import {
   capturePage,
   SCREENSHOT_PROMPT,
 } from "moz-src:///browser/components/nativechat/NativeChatScreenshot.sys.mjs";
 import {
+  SELECT_SYSTEM_PROMPT,
+  buildSelectPrompt,
+  describeSelection,
+  parseSelectReply,
+} from "moz-src:///browser/components/nativechat/NativeChatSelect.sys.mjs";
+import {
   AUTOFILL_SYSTEM_PROMPT,
+  QUIZ_ACTOR,
   collectQuestions,
   describeAnswers,
   solveQuestion,
@@ -39,6 +51,42 @@ const QUIZ_CONCURRENCY = 3;
 const REQUEST_TIMEOUT_MS = 120000;
 const MAX_ERROR_LENGTH = 300;
 const STOPPING_STATUSES = new Set([401, 403, 429]);
+
+/**
+ * Describes a file from a drop or a paste for NativeChat.addFiles.
+ *
+ * @param {File} file
+ * @returns {object}
+ */
+function domFile(file) {
+  return {
+    name: file.name,
+    type: file.type,
+    size: file.size,
+    read: async () => new Uint8Array(await file.arrayBuffer()),
+  };
+}
+
+/**
+ * Describes a file from the file picker for NativeChat.addFiles.
+ *
+ * @param {nsIFile} file
+ * @returns {object}
+ */
+function localFile(file) {
+  let type = "";
+  try {
+    type = Cc["@mozilla.org/mime;1"]
+      .getService(Ci.nsIMIMEService)
+      .getTypeFromFile(file);
+  } catch {}
+  return {
+    name: file.leafName,
+    type,
+    size: file.fileSize,
+    read: () => IOUtils.read(file.path),
+  };
+}
 
 async function mapLimited(items, limit, task) {
   const results = new Array(items.length);
@@ -62,6 +110,7 @@ export class NativeChat {
     this.document = window.document;
     this.isPrivate = PrivateBrowsingUtils.isWindowPrivate(window);
     this.messages = [];
+    this.pending = [];
     this.position = NativeChatStore.getPosition();
     this.abortController = null;
     this.destroyed = false;
@@ -105,6 +154,38 @@ export class NativeChat {
       this.send({ screenshot: true })
     );
     listen(this.element("autofill"), "click", () => this.autofill());
+    listen(this.element("attach"), "click", () => this.pickFiles());
+    listen(
+      this.element("panel"),
+      "dragover",
+      event => {
+        if (event.dataTransfer?.types.includes("Files")) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }
+      },
+      { capture: true }
+    );
+    listen(
+      this.element("panel"),
+      "drop",
+      event => {
+        const files = Array.from(event.dataTransfer?.files ?? []);
+        if (files.length) {
+          event.preventDefault();
+          event.stopPropagation();
+          this.addFiles(files.map(domFile));
+        }
+      },
+      { capture: true }
+    );
+    listen(this.element("input"), "paste", event => {
+      const files = Array.from(event.clipboardData?.files ?? []);
+      if (files.length) {
+        event.preventDefault();
+        this.addFiles(files.map(domFile));
+      }
+    });
     listen(this.element("setup"), "click", () => this.toggleSettings());
     listen(this.element("reset-position"), "click", () => this.resetPosition());
     for (const name of ["chatOpacity", "buttonOpacity"]) {
@@ -230,6 +311,14 @@ export class NativeChat {
       this.document.getElementById("cmd_nativeChatAutofill"),
       "command",
       () => this.autofill()
+    );
+    listen(this.document.getElementById("cmd_nativeChatReset"), "command", () =>
+      this.reset()
+    );
+    listen(
+      this.document.getElementById("cmd_nativeChatSnapSelect"),
+      "command",
+      () => this.snapAndSelect()
     );
     listen(
       this.window,
@@ -783,6 +872,7 @@ export class NativeChat {
       "native-chat-opencode-v2-auth-error",
       "native-chat-opencode-v2-pair-error",
       "native-chat-autofill-none",
+      "native-chat-storage-error",
     ];
     const detail = error.cause?.message;
     if (error.message === "native-chat-request-error" && detail) {
@@ -818,12 +908,21 @@ export class NativeChat {
         label,
         message.role === "user" ? "native-chat-you" : "native-chat-assistant"
       );
-      const text = this.document.createElementNS(
-        "http://www.w3.org/1999/xhtml",
-        "p"
-      );
-      text.textContent = message.content;
-      article.append(label, text);
+      article.append(label);
+      if (message.preview) {
+        article.append(this.previewButton(message.preview));
+      }
+      if (message.content) {
+        const text = this.document.createElementNS(
+          "http://www.w3.org/1999/xhtml",
+          "p"
+        );
+        text.textContent = message.content;
+        article.append(text);
+      }
+      if (message.attachments?.length) {
+        article.append(this.fileList(message.attachments));
+      }
       fragment.append(article);
     }
     container.replaceChildren(fragment);
@@ -831,8 +930,184 @@ export class NativeChat {
     container.scrollTop = container.scrollHeight;
   }
 
+  previewButton(source) {
+    const html = name =>
+      this.document.createElementNS("http://www.w3.org/1999/xhtml", name);
+    const button = html("button");
+    button.type = "button";
+    button.className = "native-chat-preview";
+    button.setAttribute("aria-expanded", "false");
+    this.document.l10n.setAttributes(button, "native-chat-preview");
+    const image = html("img");
+    image.src = source;
+    image.alt = "";
+    button.append(image);
+    button.addEventListener("click", () => {
+      button.setAttribute(
+        "aria-expanded",
+        String(button.getAttribute("aria-expanded") !== "true")
+      );
+    });
+    return button;
+  }
+
+  /**
+   * Creates the list of attachment names shown in a message or the composer.
+   *
+   * @param {object[]} attachments
+   * @param {Function} [remove] Called with the index of an attachment when
+   *   its remove button is clicked; without it there are no buttons.
+   * @returns {Element}
+   */
+  fileList(attachments, remove = null) {
+    const html = name =>
+      this.document.createElementNS("http://www.w3.org/1999/xhtml", name);
+    const list = html("ul");
+    list.className = "native-chat-files";
+    this.document.l10n.setAttributes(list, "native-chat-attachments");
+    attachments.forEach((attachment, index) => {
+      const item = html("li");
+      const name = html("span");
+      name.textContent = attachment.name;
+      item.append(name);
+      if (remove) {
+        const button = html("button");
+        button.type = "button";
+        button.className = "native-chat-icon-button";
+        this.document.l10n.setAttributes(
+          button,
+          "native-chat-remove-attachment",
+          { name: attachment.name }
+        );
+        const icon = html("img");
+        icon.src = "chrome://browser/content/native-chat-close.svg";
+        icon.alt = "";
+        button.append(icon);
+        button.addEventListener("click", () => remove(index));
+        item.append(button);
+      }
+      list.append(item);
+    });
+    return list;
+  }
+
+  renderPending() {
+    const container = this.element("attachments");
+    container.hidden = !this.pending.length;
+    container.replaceChildren(
+      ...(this.pending.length
+        ? [
+            this.fileList(this.pending, index => {
+              this.pending.splice(index, 1);
+              this.renderPending();
+              this.element("input").focus();
+            }),
+          ]
+        : [])
+    );
+  }
+
+  async pickFiles() {
+    await this.ready;
+    if (this.destroyed) {
+      return;
+    }
+    const picker = Cc["@mozilla.org/filepicker;1"].createInstance(
+      Ci.nsIFilePicker
+    );
+    picker.init(
+      this.window.browsingContext,
+      await this.document.l10n.formatValue("native-chat-attach-title"),
+      Ci.nsIFilePicker.modeOpenMultiple
+    );
+    picker.appendFilters(Ci.nsIFilePicker.filterAll);
+    const result = await new Promise(resolve => picker.open(resolve));
+    if (result !== Ci.nsIFilePicker.returnOK || this.destroyed) {
+      return;
+    }
+    await this.addFiles(Array.from(picker.files, localFile));
+  }
+
+  /**
+   * Reads files and adds them to the next message.
+   *
+   * @param {object[]} files Each with name, type, size, and read(), which
+   *   returns the bytes.
+   */
+  async addFiles(files) {
+    await this.ready;
+    for (const file of files) {
+      if (this.destroyed) {
+        return;
+      }
+      if (file.size > MAX_ATTACHMENT_SIZE) {
+        this.status("native-chat-attachment-too-large", true, {
+          name: file.name,
+        });
+        continue;
+      }
+      try {
+        this.pending.push(
+          await importAttachment({
+            name: file.name,
+            type: file.type,
+            bytes: await file.read(),
+          })
+        );
+      } catch {
+        this.status("native-chat-attachment-error", true, { name: file.name });
+      }
+    }
+    if (!this.destroyed) {
+      this.renderPending();
+    }
+  }
+
+  /**
+   * Loads the contents of the attachments in messages, as text or base64.
+   *
+   * @param {object[]} messages
+   * @returns {Promise<object[]>}
+   */
+  resolveAttachments(messages) {
+    const load = async attachment => {
+      try {
+        const loaded =
+          attachment.text !== undefined || attachment.bytes
+            ? attachment
+            : await NativeChatStore.readAttachment(attachment);
+        const { bytes, ...rest } = loaded;
+        return bytes ? { ...rest, base64: bytes.toBase64() } : rest;
+      } catch {
+        return { ...attachment, missing: true };
+      }
+    };
+    return Promise.all(
+      messages.map(async message =>
+        message.attachments?.length
+          ? {
+              ...message,
+              attachments: await Promise.all(message.attachments.map(load)),
+            }
+          : message
+      )
+    );
+  }
+
+  async saveAttachments(attachments) {
+    if (this.isPrivate) {
+      return attachments.map(attachment => ({
+        ...attachment,
+        id: Services.uuid.generateUUID().toString().slice(1, -1),
+      }));
+    }
+    return Promise.all(
+      attachments.map(attachment => NativeChatStore.saveAttachment(attachment))
+    );
+  }
+
   saveHistory() {
-    this.messages = this.messages.slice(-MAX_MESSAGES);
+    this.messages = trimMessages(this.messages);
     this.renderMessages();
     if (!this.isPrivate) {
       NativeChatStore.saveHistory(this.messages);
@@ -841,7 +1116,7 @@ export class NativeChat {
 
   appendMessage(message) {
     this.messages = this.isPrivate
-      ? [...this.messages, message].slice(-MAX_MESSAGES)
+      ? trimMessages([...this.messages, message])
       : NativeChatStore.appendMessage(message);
     this.renderMessages();
   }
@@ -852,6 +1127,7 @@ export class NativeChat {
     this.element("input").disabled = busy;
     this.element("screenshot").disabled = busy;
     this.element("autofill").disabled = busy;
+    this.element("attach").disabled = busy;
     this.element("panel").setAttribute("aria-busy", String(busy));
   }
 
@@ -864,7 +1140,12 @@ export class NativeChat {
     await this.ready;
     const input = this.element("input");
     const text = input.value.trim();
-    if ((!text && !screenshot) || this.abortController || this.destroyed) {
+    const pending = screenshot ? [] : [...this.pending];
+    if (
+      (!text && !screenshot && !pending.length) ||
+      this.abortController ||
+      this.destroyed
+    ) {
       return;
     }
     if (!screenshot && text === "/reset") {
@@ -890,12 +1171,12 @@ export class NativeChat {
       if (this.abortController !== controller || this.destroyed) {
         return;
       }
-      const messages = [
-        ...history,
-        { role: "user", content: screenshot ? SCREENSHOT_PROMPT : text },
-      ].slice(-MAX_MESSAGES);
+      const draft = {
+        role: "user",
+        content: screenshot ? SCREENSHOT_PROMPT : text,
+      };
       // Validate before committing the message, so setup errors preserve the draft.
-      buildRequest(settings, key, messages, null);
+      buildRequest(settings, key, trimMessages([...history, draft]), null);
       let image = null;
       if (screenshot) {
         this.status("native-chat-capturing");
@@ -913,8 +1194,14 @@ export class NativeChat {
         if (this.abortController !== controller || this.destroyed) {
           return;
         }
-      } else {
-        input.value = "";
+      }
+      let saved = [];
+      if (pending.length) {
+        try {
+          saved = await this.saveAttachments(pending);
+        } catch {
+          throw new Error("native-chat-storage-error");
+        }
       }
       const content = screenshot
         ? await this.document.l10n.formatValue("native-chat-screenshot-sent")
@@ -922,8 +1209,38 @@ export class NativeChat {
       if (this.abortController !== controller || this.destroyed) {
         return;
       }
-      this.appendMessage({ role: "user", content });
+      if (!screenshot) {
+        input.value = "";
+        this.pending = this.pending.filter(item => !pending.includes(item));
+        this.renderPending();
+      }
+      const sent = { role: "user", content };
+      if (saved.length) {
+        sent.attachments = saved;
+      }
+      if (image?.preview) {
+        sent.preview = image.preview;
+      }
+      this.appendMessage(sent);
+      if (saved.length) {
+        draft.attachments = saved.map((info, index) => ({
+          ...pending[index],
+          ...info,
+        }));
+      }
       this.status("native-chat-working");
+      const messages = await this.resolveAttachments(
+        trimMessages([...history, draft])
+      );
+      const binary = messages.some(message =>
+        message.attachments?.some(item => item.base64)
+      );
+      const inputs = binary
+        ? await modelInputs(settings, key, controller.signal).catch(() => null)
+        : null;
+      if (this.abortController !== controller || this.destroyed) {
+        return;
+      }
       const timeout = this.window.setTimeout(
         () => controller.abort(new Error("native-chat-timeout")),
         120000
@@ -936,7 +1253,7 @@ export class NativeChat {
           messages,
           controller.signal,
           image,
-          { isPrivate: this.isPrivate }
+          { isPrivate: this.isPrivate, inputs }
         );
       } finally {
         this.window.clearTimeout(timeout);
@@ -957,6 +1274,132 @@ export class NativeChat {
         if (!this.element("panel").hidden) {
           input.focus();
         }
+      }
+    }
+  }
+
+  /**
+   * Captures the page with its answer controls labelled, asks the model to
+   * answer the visible question, and selects the answer on the page without
+   * focusing it.
+   *
+   * @param {Element} [browser] The tab to answer, by default the selected one.
+   */
+  async snapAndSelect(browser = this.window.gBrowser.selectedBrowser) {
+    const windowGlobal = browser.browsingContext?.currentWindowGlobal;
+    await this.ready;
+    if (this.abortController || this.destroyed) {
+      return;
+    }
+    const controller = new this.window.AbortController();
+    this.abortController = controller;
+    const active = () => this.abortController === controller && !this.destroyed;
+    this.setBusy(true);
+    try {
+      await this.open();
+      if (!this.element("settings").hidden) {
+        await this.toggleSettings();
+      }
+      const settings = NativeChatStore.getSettings();
+      const key = await NativeChatStore.getKey(settings.endpoint);
+      const history = this.isPrivate
+        ? this.messages
+        : await NativeChatStore.loadHistory();
+      buildRequest(settings, key, [{ role: "user", content: "" }], null);
+      if (!active()) {
+        return;
+      }
+      this.status("native-chat-capturing");
+      if (browser.browsingContext?.currentWindowGlobal !== windowGlobal) {
+        throw new Error("native-chat-screenshot-error");
+      }
+      let labels = { choices: [], width: 0 };
+      try {
+        labels = await windowGlobal
+          .getActor(QUIZ_ACTOR)
+          .sendQuery("NativeChatQuiz:Choices");
+      } catch {}
+      let image;
+      try {
+        image = await capturePage(browser, this.window, { labels });
+      } catch {
+        throw new Error("native-chat-screenshot-error");
+      }
+      const content = await this.document.l10n.formatValue(
+        "native-chat-snap-sent"
+      );
+      if (!active()) {
+        return;
+      }
+      this.appendMessage({ role: "user", content, preview: image.preview });
+      this.status("native-chat-working");
+      const messages = await this.resolveAttachments(
+        trimMessages([
+          ...history,
+          { role: "user", content: buildSelectPrompt(labels.choices) },
+        ])
+      );
+      const signal = this.window.AbortSignal.any([
+        controller.signal,
+        this.window.AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      ]);
+      let reply;
+      try {
+        reply = await requestReply(settings, key, messages, signal, image, {
+          isPrivate: this.isPrivate,
+          systemPrompt: SELECT_SYSTEM_PROMPT,
+        });
+      } catch (error) {
+        if (signal.reason?.name === "TimeoutError") {
+          throw new Error("native-chat-timeout");
+        }
+        throw error;
+      }
+      if (!active()) {
+        return;
+      }
+      const parsed = parseSelectReply(reply, labels.choices);
+      const wanted =
+        parsed.select.length ||
+        Object.keys(parsed.type).length ||
+        Object.keys(parsed.choose).length;
+      let done = [];
+      if (
+        wanted &&
+        browser.browsingContext?.currentWindowGlobal === windowGlobal
+      ) {
+        done =
+          (await windowGlobal
+            .getActor(QUIZ_ACTOR)
+            .sendQuery("NativeChatQuiz:Choose", parsed)
+            .catch(() => [])) ?? [];
+      }
+      if (!active()) {
+        return;
+      }
+      const items = describeSelection(done, labels.choices, parsed);
+      const lines = [parsed.answer || reply.trim()];
+      if (items.length) {
+        lines.push(
+          await this.document.l10n.formatValue("native-chat-selected", {
+            items: items.join("; "),
+          })
+        );
+      }
+      this.appendMessage({ role: "assistant", content: lines.join("\n") });
+      if (wanted && !items.length) {
+        this.status("native-chat-select-none", true);
+      } else {
+        this.status(null);
+      }
+    } catch (error) {
+      if (active()) {
+        this.showError(error);
+      }
+    } finally {
+      if (active()) {
+        this.abortController = null;
+        this.setBusy(false);
       }
     }
   }
@@ -1162,10 +1605,21 @@ export class NativeChat {
   clear() {
     this.stop();
     this.element("input").value = "";
+    this.pending = [];
+    this.renderPending();
     this.messages = [];
     resetOpenCodeSessions({ isPrivate: this.isPrivate });
     this.saveHistory();
     this.element("input").focus();
+  }
+
+  async reset() {
+    await this.ready;
+    if (this.destroyed) {
+      return;
+    }
+    this.clear();
+    this.status("native-chat-reset-done");
   }
 
   destroy() {

@@ -23,7 +23,69 @@ RULES - follow them exactly, no exceptions:
 
 Begin.`;
 
-export async function capturePage(browser, window) {
+const PREVIEW_WIDTH = 480;
+const LABEL_COLORS = { background: "#ffe900", border: "#d70022", text: "#000" };
+
+/**
+ * Draws a small label, such as a field id, on a picture.
+ *
+ * @param {CanvasRenderingContext2D} context
+ * @param {string} text
+ * @param {number} x
+ * @param {number} y
+ * @param {number} scale Canvas pixels per CSS pixel.
+ * @param {object} colors The background, border and text colors.
+ * @param {boolean} [onCorner] Whether to center the label on (x, y).
+ */
+export function drawBadge(
+  context,
+  text,
+  x,
+  y,
+  scale,
+  colors,
+  onCorner = false
+) {
+  context.font = `bold ${Math.round(12 * scale)}px sans-serif`;
+  const padding = 3 * scale;
+  const width = context.measureText(text).width + padding * 2;
+  const height = 16 * scale;
+  if (onCorner) {
+    x -= width / 2;
+    y -= height / 2;
+  }
+  context.fillStyle = colors.background;
+  context.fillRect(x, y, width, height);
+  context.strokeStyle = colors.border;
+  context.lineWidth = Math.max(1, scale);
+  context.strokeRect(x, y, width, height);
+  context.fillStyle = colors.text;
+  context.textBaseline = "middle";
+  context.fillText(text, x + padding, y + height / 2);
+}
+
+function createCanvas(window, width, height) {
+  const canvas = window.document.createElementNS(
+    "http://www.w3.org/1999/xhtml",
+    "canvas"
+  );
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+/**
+ * Captures the visible page.
+ *
+ * @param {Element} browser
+ * @param {Window} window The browser window, used to draw.
+ * @param {object} [options]
+ * @param {object} [options.labels] Controls to label in the picture sent to
+ *   the model: their ids and rectangles, and the viewport width, in CSS pixels.
+ * @returns {Promise<object>} The picture for the model as base64 PNG, and a
+ *   small JPEG preview without labels as a data URL.
+ */
+export async function capturePage(browser, window, { labels = null } = {}) {
   const width = browser.clientWidth;
   const height = browser.clientHeight;
   if (!width || !height || !browser.browsingContext?.currentWindowGlobal) {
@@ -46,16 +108,43 @@ export async function capturePage(browser, window) {
     throw new Error("native-chat-screenshot-error");
   }
   try {
-    const canvas = window.document.createElementNS(
-      "http://www.w3.org/1999/xhtml",
-      "canvas"
+    const canvas = createCanvas(window, snapshot.width, snapshot.height);
+    const context = canvas.getContext("2d");
+    context.drawImage(snapshot, 0, 0);
+    const shrink = Math.min(1, PREVIEW_WIDTH / snapshot.width);
+    const small = createCanvas(
+      window,
+      Math.max(1, Math.round(snapshot.width * shrink)),
+      Math.max(1, Math.round(snapshot.height * shrink))
     );
-    canvas.width = snapshot.width;
-    canvas.height = snapshot.height;
-    canvas.getContext("2d").drawImage(snapshot, 0, 0);
+    small.getContext("2d").drawImage(canvas, 0, 0, small.width, small.height);
+    const preview = small.toDataURL("image/jpeg", 0.8);
+    if (labels?.choices.length && labels.width > 0) {
+      const ratio = snapshot.width / labels.width;
+      for (const { id, rect } of labels.choices) {
+        context.strokeStyle = LABEL_COLORS.border;
+        context.lineWidth = Math.max(1, ratio);
+        context.strokeRect(
+          rect.x * ratio,
+          rect.y * ratio,
+          rect.width * ratio,
+          rect.height * ratio
+        );
+        drawBadge(
+          context,
+          id,
+          rect.x * ratio,
+          rect.y * ratio,
+          ratio,
+          LABEL_COLORS,
+          true
+        );
+      }
+    }
     return {
       base64: canvas.toDataURL("image/png").split(",")[1],
       mimeType: "image/png",
+      preview,
     };
   } finally {
     snapshot.close();

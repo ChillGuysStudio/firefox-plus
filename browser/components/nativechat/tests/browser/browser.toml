@@ -3,5 +3,10 @@ support-files = ["file_restricted.html"]
 
 ["browser_nativeChat.js"]
 
+["browser_nativeChat_attachments.js"]
+
 ["browser_nativeChat_quiz.js"]
 support-files = ["file_quiz.html"]
+
+["browser_nativeChat_select.js"]
+support-files = ["file_select.html"]

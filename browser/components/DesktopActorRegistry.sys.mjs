@@ -752,6 +752,9 @@ let JSWINDOWACTORS = {
     child: {
       esModuleURI:
         "moz-src:///browser/components/nativechat/NativeChatQuizChild.sys.mjs",
+      events: {
+        click: { capture: true, mozSystemGroup: true },
+      },
     },
     allFrames: true,
     messageManagerGroups: ["browsers"],

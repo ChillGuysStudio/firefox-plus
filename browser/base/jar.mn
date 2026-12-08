@@ -55,6 +55,7 @@ browser.jar:
         content/browser/native-chat-close.svg (content/native-chat-close.svg)
         content/browser/native-chat-camera.svg (content/native-chat-camera.svg)
         content/browser/native-chat-autofill.svg (content/native-chat-autofill.svg)
+        content/browser/native-chat-attach.svg (content/native-chat-attach.svg)
         content/browser/native-chat-send.svg (content/native-chat-send.svg)
         content/browser/native-chat-stop.svg (content/native-chat-stop.svg)
         content/browser/browser-menubar.js                  (content/browser-menubar.js)

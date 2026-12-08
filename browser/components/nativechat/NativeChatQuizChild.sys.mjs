@@ -35,6 +35,21 @@ const TEXT_INPUT_TYPES = new Set([
   "tel",
 ]);
 const NUMERIC_TYPES = new Set(["numerical", "calculated", "calculatedsimple"]);
+const CHOICE_SELECTOR = [
+  "input",
+  "select",
+  "textarea",
+  '[contenteditable=""]',
+  '[contenteditable="true"]',
+  '[role="radio"]',
+  '[role="checkbox"]',
+  '[role="option"]',
+  '[role="switch"]',
+  '[role="menuitemradio"]',
+  '[role="menuitemcheckbox"]',
+].join(", ");
+const MAX_CHOICES = 100;
+const MAX_LABEL_LENGTH = 160;
 const MAX_CAPTURE_SIZE = 2400;
 const MIN_PICTURE_SIZE = 32;
 const DOCUMENT_POSITION_FOLLOWING = 4;
@@ -661,12 +676,32 @@ class QuestionReader {
   }
 }
 
-/** Reads quiz questions in a page and fills in their answers. */
+/**
+ * Reads quiz questions in a page and fills in their answers. It also reads
+ * the answer controls of any page for a screenshot question, and tells the
+ * chat when the page is clicked four times in a row.
+ */
 export class NativeChatQuizChild extends JSWindowActorChild {
+  handleEvent(event) {
+    if (
+      event.type === "click" &&
+      event.isTrusted &&
+      event.button === 0 &&
+      event.detail === 4
+    ) {
+      this.contentWindow?.getSelection()?.removeAllRanges();
+      this.sendAsyncMessage("NativeChatQuiz:QuadClick");
+    }
+  }
+
   receiveMessage(message) {
     switch (message.name) {
       case "NativeChatQuiz:Collect":
         return this.collect();
+      case "NativeChatQuiz:Choices":
+        return this.collectChoices();
+      case "NativeChatQuiz:Choose":
+        return this.choose(message.data);
       case "NativeChatQuiz:Apply": {
         const applied = (this.applying ?? Promise.resolve()).then(() =>
           this.apply(message.data)
@@ -735,6 +770,221 @@ export class NativeChatQuizChild extends JSWindowActorChild {
       win.scrollTo({ left: scroll[0], top: scroll[1], behavior: "instant" });
     }
     return { results };
+  }
+
+  choiceKind(element) {
+    const tag = element.localName;
+    if (tag === "input") {
+      const type = element.type;
+      if (type === "radio" || type === "checkbox") {
+        return "toggle";
+      }
+      return TEXT_INPUT_TYPES.has(type) ? "text" : null;
+    }
+    if (tag === "select") {
+      return element.multiple ? null : "select";
+    }
+    if (tag === "textarea" || element.isContentEditable) {
+      return element.parentElement?.isContentEditable ? null : "text";
+    }
+    return "toggle";
+  }
+
+  choiceLabel(element) {
+    const doc = this.document;
+    const text = node => node?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+    const labelled = element
+      .getAttribute("aria-labelledby")
+      ?.split(/\s+/)
+      .map(id => text(doc.getElementById(id)))
+      .join(" ")
+      .trim();
+    const label =
+      element.getAttribute("aria-label") ||
+      labelled ||
+      text(element.labels?.[0]) ||
+      text(element.closest("label")) ||
+      element.getAttribute("placeholder") ||
+      element.getAttribute("title") ||
+      (element.localName.includes("-") || element.getAttribute("role")
+        ? text(element)
+        : "") ||
+      element.getAttribute("name") ||
+      "";
+    return label.slice(0, MAX_LABEL_LENGTH);
+  }
+
+  choiceTarget(element) {
+    const visible = node => {
+      const rect = node?.getBoundingClientRect();
+      return (
+        rect?.width >= 4 &&
+        rect.height >= 4 &&
+        node.checkVisibility({
+          opacityProperty: true,
+          visibilityProperty: true,
+        })
+      );
+    };
+    if (visible(element)) {
+      return element;
+    }
+    const label = element.labels?.[0] ?? element.closest("label");
+    return visible(label) ? label : null;
+  }
+
+  isChecked(element) {
+    if (element.localName === "input") {
+      return element.checked;
+    }
+    return ["aria-checked", "aria-selected", "aria-pressed"].some(
+      name => element.getAttribute(name) === "true"
+    );
+  }
+
+  /**
+   * Lists the answer controls visible in the viewport, with where they are,
+   * so they can be labelled in a screenshot.
+   *
+   * @returns {object} The controls and the viewport size in CSS pixels.
+   */
+  collectChoices() {
+    const win = this.contentWindow;
+    const width = win.innerWidth;
+    const height = win.innerHeight;
+    this.choices = new Map();
+    const choices = [];
+    for (const element of this.document.querySelectorAll(CHOICE_SELECTOR)) {
+      if (choices.length >= MAX_CHOICES) {
+        break;
+      }
+      const kind = this.choiceKind(element);
+      if (
+        !kind ||
+        element.disabled ||
+        element.readOnly ||
+        element.getAttribute("aria-disabled") === "true"
+      ) {
+        continue;
+      }
+      const target = this.choiceTarget(element);
+      const rect = target?.getBoundingClientRect();
+      if (
+        !rect ||
+        rect.right <= 0 ||
+        rect.bottom <= 0 ||
+        rect.left >= width ||
+        rect.top >= height
+      ) {
+        continue;
+      }
+      const id = `F${choices.length + 1}`;
+      const choice = {
+        id,
+        kind,
+        label: this.choiceLabel(element),
+        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      };
+      if (kind === "toggle") {
+        choice.checked = this.isChecked(element);
+        choice.multiple =
+          element.type === "checkbox" ||
+          /checkbox/.test(element.getAttribute("role") ?? "");
+      } else if (kind === "select") {
+        choice.options = Array.from(element.options, option =>
+          option.textContent.replace(/\s+/g, " ").trim()
+        );
+      }
+      this.choices.set(id, { element, target, kind });
+      choices.push(choice);
+    }
+    return { choices, width, height };
+  }
+
+  activate(entry) {
+    const { element, target } = entry;
+    element.click();
+    if (!this.isChecked(element) && target !== element) {
+      target.click();
+    }
+    if (this.isChecked(element)) {
+      return;
+    }
+    const win = this.contentWindow;
+    const rect = target.getBoundingClientRect();
+    const position = {
+      bubbles: true,
+      cancelable: true,
+      view: win,
+      button: 0,
+      clientX: rect.x + rect.width / 2,
+      clientY: rect.y + rect.height / 2,
+    };
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      const EventType = type.startsWith("pointer")
+        ? win.PointerEvent
+        : win.MouseEvent;
+      target.dispatchEvent(new EventType(type, position));
+    }
+    target.dispatchEvent(new win.MouseEvent("click", position));
+  }
+
+  /**
+   * Sets the answer chosen by the model without focusing anything, so the
+   * page shows no focus ring.
+   *
+   * @param {object} answer
+   * @param {string[]} answer.select The ids of the controls to turn on.
+   * @param {object} answer.type Text to enter, by control id.
+   * @param {object} answer.choose The option index to pick, by control id.
+   * @returns {string[]} The ids of the controls that were changed.
+   */
+  choose({ select = [], type = {}, choose = {} }) {
+    const done = [];
+    const entry = id => {
+      const found = this.choices?.get(id);
+      return found?.element.isConnected ? found : null;
+    };
+    for (const id of select) {
+      const found = entry(id);
+      if (found?.kind !== "toggle") {
+        continue;
+      }
+      if (!this.isChecked(found.element)) {
+        this.activate(found);
+      }
+      if (this.isChecked(found.element)) {
+        done.push(id);
+      }
+    }
+    for (const [id, text] of Object.entries(type)) {
+      const found = entry(id);
+      if (found?.kind !== "text") {
+        continue;
+      }
+      const { element } = found;
+      if (element.isContentEditable) {
+        element.textContent = text;
+        this.fire(element, "input");
+      } else {
+        element.setUserInput(text);
+        this.fire(element, "change");
+      }
+      done.push(id);
+    }
+    for (const [id, index] of Object.entries(choose)) {
+      const found = entry(id);
+      const option = found?.kind === "select" && found.element.options[index];
+      if (!option) {
+        continue;
+      }
+      found.element.value = option.value;
+      option.selected = true;
+      this.fire(found.element, "input");
+      this.fire(found.element, "change");
+      done.push(id);
+    }
+    return done;
   }
 
   fill(field, value) {
