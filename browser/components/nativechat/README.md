@@ -22,7 +22,9 @@ it. The preview is saved with the conversation, but the full screenshot is not.
 A typed draft stays in the composer.
 
 **Alt+Shift+Q**, or clicking anywhere on a page four times quickly, answers the
-visible question and also selects the answer on the page. This works on any
+visible question and also selects the answer on the page, without opening the
+chat. The answer is added to the conversation, so you can open the chat later
+to see it. This works on any
 website. Before capturing, the browser finds the answer controls in view:
 radio buttons, checkboxes, text fields, dropdowns, and custom controls marked
 as radio buttons, checkboxes or options. It outlines and labels them F1, F2 and

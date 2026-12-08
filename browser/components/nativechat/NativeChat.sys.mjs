@@ -1281,7 +1281,7 @@ export class NativeChat {
   /**
    * Captures the page with its answer controls labelled, asks the model to
    * answer the visible question, and selects the answer on the page without
-   * focusing it.
+   * focusing it. A closed chat stays closed; the answer is added to it.
    *
    * @param {Element} [browser] The tab to answer, by default the selected one.
    */
@@ -1296,10 +1296,6 @@ export class NativeChat {
     const active = () => this.abortController === controller && !this.destroyed;
     this.setBusy(true);
     try {
-      await this.open();
-      if (!this.element("settings").hidden) {
-        await this.toggleSettings();
-      }
       const settings = NativeChatStore.getSettings();
       const key = await NativeChatStore.getKey(settings.endpoint);
       const history = this.isPrivate

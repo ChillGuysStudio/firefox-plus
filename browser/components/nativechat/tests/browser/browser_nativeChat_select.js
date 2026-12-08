@@ -165,6 +165,7 @@ add_task(async function test_shortcut_answers_and_selects() {
         true
       );
     });
+    chat.close();
     browser.focus();
     EventUtils.synthesizeKey("Q", { altKey: true, shiftKey: true });
     await TestUtils.waitForCondition(() => chat.messages.length === 2);
@@ -177,6 +178,8 @@ add_task(async function test_shortcut_answers_and_selects() {
       "Other controls are listed but not chosen"
     );
     Assert.deepEqual(await readPage(browser), ANSWERED);
+    ok(chat.element("panel").hidden, "The chat stays closed");
+    is(Services.focus.focusedWindow, window, "The browser window keeps focus");
     const answer = chat.messages.at(-1).content;
     ok(answer.startsWith("Paris;"), "The answer is shown");
     ok(
@@ -211,7 +214,7 @@ add_task(async function test_four_clicks_answer_and_select() {
       browser
     );
     await TestUtils.waitForCondition(() => chat.messages.length === 2);
-    ok(!chat.element("panel").hidden, "The chat opens to show the answer");
+    ok(chat.element("panel").hidden, "The chat stays closed");
     Assert.deepEqual(await readPage(browser), ANSWERED);
   });
   chat.clear();
