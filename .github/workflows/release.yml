@@ -85,8 +85,13 @@ jobs:
 
   macos-arm64:
     needs: meta
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -94,27 +99,38 @@ jobs:
           filter: blob:none
           submodules: false
 
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libbz2-1.0 python3-venv
+
       - name: Configure mozconfig
         run: |
-          uname -m
           cat > mozconfig <<'EOF'
           ac_add_options --enable-artifact-builds
+          ac_add_options --target=aarch64-apple-darwin
           EOF
 
       - name: Bootstrap artifact build
         run: |
           ./mach --no-interactive bootstrap --application-choice=browser_artifact_mode --no-system-changes --no-agentic-tools
 
-      - name: Build and package
+      - name: Build and package macOS ARM64 app bundle
         run: |
           ./mach build
           ./mach package
+          file obj-*/dist/firefox/*.app/Contents/MacOS/firefox
 
-      - name: Collect macOS DMG
+      - name: Build macOS ARM64 DMG
         run: |
           mkdir -p release-assets
-          DMG="$(ls obj-*/dist/*.mac.dmg | head -n 1)"
-          cp "$DMG" "release-assets/firefox-plus-${{ needs.meta.outputs.version }}-macos-arm64.dmg"
+          APP_DIR="$(ls -d obj-*/dist/firefox/*.app | head -n 1)"
+          APP_NAME="$(basename "$APP_DIR")"
+          tar -C "$(dirname "$APP_DIR")" -cf macos-app.tar "$APP_NAME"
+          ./mach repackage dmg \
+            --input macos-app.tar \
+            --output "release-assets/firefox-plus-${{ needs.meta.outputs.version }}-macos-arm64.dmg" \
+            --compression lzma
           ls -lh release-assets
 
       - name: Upload macOS ARM64 artifact
@@ -215,9 +231,9 @@ jobs:
           ## Firefox Plus ${TAG}
 
           ### Downloads
-          - **Windows (x64):** \`firefox-plus-${VER}-windows-x64-setup.exe\` (installer) or \`firefox-plus-${VER}-windows-x64.zip\` (portable)
-          - **macOS (Apple Silicon / ARM64):** \`firefox-plus-${VER}-macos-arm64.dmg\`
-            - *Unsigned build:* after dragging to Applications, run \`xattr -cr "/Applications/Firefox Nightly.app"\` once if Gatekeeper blocks launch.
+          - **Windows (x64):** extract \`firefox-plus-${VER}-windows-x64.zip\` and run \`firefox\\firefox.exe\`
+          - **macOS (Apple Silicon / ARM64):** open \`firefox-plus-${VER}-macos-arm64.dmg\` and drag \`Nightly.app\` to Applications
+            - *Unsigned build:* run \`xattr -cr "/Applications/Nightly.app"\` once if Gatekeeper blocks launch.
           - **Ubuntu / Debian (x64):** \`sudo apt install ./firefox-plus_${VER}_amd64.deb\`
           - **Fedora (x64):** \`sudo dnf install ./firefox-plus-${VER}-1.x86_64.rpm\`
           - **Other Linux (x64):** extract \`firefox-plus-${VER}-linux-x86_64.tar.xz\` and run \`./firefox-plus/firefox\`
