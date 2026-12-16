@@ -85,7 +85,7 @@ jobs:
 
   macos-arm64:
     needs: meta
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -96,9 +96,9 @@ jobs:
 
       - name: Configure mozconfig
         run: |
+          uname -m
           cat > mozconfig <<'EOF'
           ac_add_options --enable-artifact-builds
-          ac_add_options --target=aarch64-apple-darwin
           EOF
 
       - name: Bootstrap artifact build
@@ -146,7 +146,7 @@ jobs:
         run: |
           @"
           ac_add_options --enable-artifact-builds
-          ac_add_options --target=x86_64-pc-mingw32
+          ac_add_options --target=x86_64-pc-windows-msvc
           "@ | Set-Content -Encoding ascii mozconfig
 
       - name: Bootstrap, build, and package (Windows x64)
