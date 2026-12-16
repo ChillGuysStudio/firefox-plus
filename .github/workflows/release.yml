@@ -1,0 +1,233 @@
+name: Release Firefox Plus
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+env:
+  MOZ_NOSPAM: "1"
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.version }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          [[ "$TAG" == v* ]] || TAG="v$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  linux-x64:
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          submodules: false
+
+      - name: Install Linux packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm dpkg-dev xz-utils python3-venv
+
+      - name: Configure mozconfig
+        run: |
+          cat > mozconfig <<'EOF'
+          ac_add_options --enable-artifact-builds
+          EOF
+
+      - name: Bootstrap artifact build
+        run: |
+          ./mach --no-interactive bootstrap --application-choice=browser_artifact_mode --no-system-changes --no-agentic-tools
+
+      - name: Build and package
+        run: |
+          ./mach build
+          ./mach package
+
+      - name: Build .tar.xz, .deb (Ubuntu/Debian), and .rpm (Fedora)
+        run: |
+          chmod +x tools/release/package-linux.sh
+          tools/release/package-linux.sh obj-*/dist/firefox "${{ needs.meta.outputs.version }}" release-assets
+          ls -lh release-assets
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: release-assets/*
+
+  macos-arm64:
+    needs: meta
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          submodules: false
+
+      - name: Configure mozconfig
+        run: |
+          cat > mozconfig <<'EOF'
+          ac_add_options --enable-artifact-builds
+          ac_add_options --target=aarch64-apple-darwin
+          EOF
+
+      - name: Bootstrap artifact build
+        run: |
+          ./mach --no-interactive bootstrap --application-choice=browser_artifact_mode --no-system-changes --no-agentic-tools
+
+      - name: Build and package
+        run: |
+          ./mach build
+          ./mach package
+
+      - name: Collect macOS DMG
+        run: |
+          mkdir -p release-assets
+          DMG="$(ls obj-*/dist/*.mac.dmg | head -n 1)"
+          cp "$DMG" "release-assets/firefox-plus-${{ needs.meta.outputs.version }}-macos-arm64.dmg"
+          ls -lh release-assets
+
+      - name: Upload macOS ARM64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: release-assets/*
+
+  windows-x64:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          submodules: false
+
+      - name: Install MozillaBuild
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://ftp.mozilla.org/pub/mozilla/libraries/win32/MozillaBuildSetup-Latest.exe" -OutFile "$env:TEMP\MozillaBuildSetup.exe"
+          Start-Process -FilePath "$env:TEMP\MozillaBuildSetup.exe" -ArgumentList "/S" -Wait
+          Test-Path "C:\mozilla-build\msys2\usr\bin\bash.exe"
+
+      - name: Configure mozconfig
+        shell: pwsh
+        run: |
+          @"
+          ac_add_options --enable-artifact-builds
+          ac_add_options --target=x86_64-pc-mingw32
+          "@ | Set-Content -Encoding ascii mozconfig
+
+      - name: Bootstrap, build, and package (Windows x64)
+        shell: pwsh
+        run: |
+          $env:MOZILLABUILD = "C:\mozilla-build"
+          $env:MSYSTEM = "MINGW64"
+          $env:MSYS = "winsymlinks:nativestrict"
+          $env:MSYS2_PATH_TYPE = "inherit"
+          $workDir = (Get-Location).Path -replace '\\', '/'
+          $cmd = @"
+          set -euo pipefail
+          export PATH="/c/mozilla-build/bin:/c/mozilla-build/python3:/c/mozilla-build/python3/Scripts:/c/mozilla-build/msys2/usr/bin:`$PATH"
+          cd "$workDir"
+          ./mach --no-interactive bootstrap --application-choice=browser_artifact_mode --no-system-changes --no-agentic-tools
+          ./mach build
+          ./mach package
+          "@
+          & "C:\mozilla-build\msys2\usr\bin\bash.exe" --login -c $cmd
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Collect Windows artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $ver = "${{ needs.meta.outputs.version }}"
+          $zip = Get-ChildItem obj-*\dist\firefox-*.win64.zip | Select-Object -First 1
+          if ($zip) {
+            Copy-Item $zip.FullName "release-assets\firefox-plus-$ver-windows-x64.zip"
+          }
+          $exe = Get-ChildItem obj-*\dist\install\sea\firefox-*.installer.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($exe) {
+            Copy-Item $exe.FullName "release-assets\firefox-plus-$ver-windows-x64-setup.exe"
+          }
+          Get-ChildItem release-assets
+
+      - name: Upload Windows x64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release-assets/*
+
+  publish:
+    needs: [meta, linux-x64, macos-arm64, windows-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ needs.meta.outputs.tag }}"
+          VER="${{ needs.meta.outputs.version }}"
+          cat > release-notes.md <<EOF
+          ## Firefox Plus ${TAG}
+
+          ### Downloads
+          - **Windows (x64):** \`firefox-plus-${VER}-windows-x64-setup.exe\` (installer) or \`firefox-plus-${VER}-windows-x64.zip\` (portable)
+          - **macOS (Apple Silicon / ARM64):** \`firefox-plus-${VER}-macos-arm64.dmg\`
+            - *Unsigned build:* after dragging to Applications, run \`xattr -cr "/Applications/Firefox Nightly.app"\` once if Gatekeeper blocks launch.
+          - **Ubuntu / Debian (x64):** \`sudo apt install ./firefox-plus_${VER}_amd64.deb\`
+          - **Fedora (x64):** \`sudo dnf install ./firefox-plus-${VER}-1.x86_64.rpm\`
+          - **Other Linux (x64):** extract \`firefox-plus-${VER}-linux-x86_64.tar.xz\` and run \`./firefox-plus/firefox\`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "Firefox Plus ${TAG}" \
+              --notes-file release-notes.md
+          fi
