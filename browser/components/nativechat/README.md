@@ -71,9 +71,11 @@ button position**. This restores it to the bottom-right corner, unhides it, and
 resets button opacity to 60%. On macOS these shortcuts use the Option key.
 
 **Settings > Appearance** has independent button and chat opacity sliders from
-5% to 100%. Changes apply immediately, persist without saving the provider form,
-and sync between open browser windows. Defaults are 60% for the button and 95%
-for chat. The button becomes fully visible on hover or keyboard focus.
+5% to 100%, plus a **Hide floating button (open with Alt+C)** checkbox to keep
+the floating button hidden while still opening chat with **Alt+C**. Changes apply
+immediately, persist without saving the provider form, and sync between open
+browser windows. Defaults are 60% for the button and 95% for chat. The button
+becomes fully visible on hover or keyboard focus.
 
 Open **Settings**, choose a provider, and enter the API base URL, model ID, and
 API key. Supported APIs are OpenAI, Google AI Studio, Vertex AI Express Mode,

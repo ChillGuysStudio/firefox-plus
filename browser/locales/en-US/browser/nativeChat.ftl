@@ -66,6 +66,7 @@ native-chat-appearance = Appearance
 native-chat-connection = AI provider
 native-chat-chat-opacity = Chat opacity
 native-chat-button-opacity = Button opacity
+native-chat-hide-button = Hide floating button (open with Alt+C)
 native-chat-reset-position = Reset button position
 native-chat-reset-hint = Lost the button? Alt+Shift+R restores it to the bottom-right corner and makes it visible.
 native-chat-quick-answer = Quick answer (Alt+Shift+Q)

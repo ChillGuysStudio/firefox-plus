@@ -221,6 +221,9 @@ export class NativeChat {
     });
     listen(this.element("setup"), "click", () => this.toggleSettings());
     listen(this.element("reset-position"), "click", () => this.resetPosition());
+    listen(this.element("hide-button"), "change", () => {
+      NativeChatStore.saveHideButton(this.element("hide-button").checked);
+    });
     for (const name of ["chatOpacity", "buttonOpacity"]) {
       const id = name === "chatOpacity" ? "chat-opacity" : "button-opacity";
       listen(this.element(id), "input", () => {
@@ -442,6 +445,7 @@ export class NativeChat {
     }
     Services.prefs.addObserver(APPEARANCE_PREF, this);
     this.applyAppearance();
+    this.applyHideButton();
     this.applyQuickAnswerSettings();
     this.applyAnswerOverlay();
     this.updateProviderLabel();
@@ -468,6 +472,9 @@ export class NativeChat {
         ].includes(data)
       ) {
         this.applyAppearance();
+      }
+      if (data === "browser.nativeChat.hideButton") {
+        this.applyHideButton();
       }
       if (
         [
@@ -597,6 +604,19 @@ export class NativeChat {
       this.element(id).value = appearance[name];
       this.element(`${id}-value`).textContent = `${appearance[name]}%`;
     }
+  }
+
+  applyHideButton(hidden = NativeChatStore.getHideButton()) {
+    this.hideButton = hidden;
+    const launcher = this.element("launcher");
+    if (launcher) {
+      launcher.hidden = hidden;
+    }
+    const checkbox = this.element("hide-button");
+    if (checkbox) {
+      checkbox.checked = hidden;
+    }
+    this.layout();
   }
 
   applyQuickAnswerSettings(
@@ -1038,12 +1058,14 @@ export class NativeChat {
         ...this.appearance,
         buttonOpacity: DEFAULT_APPEARANCE.buttonOpacity,
       });
+      this.applyHideButton(false);
     } else {
       NativeChatStore.savePosition(this.position);
       NativeChatStore.saveAnswerPosition(this.answerPosition);
       NativeChatStore.saveAppearance({
         buttonOpacity: DEFAULT_APPEARANCE.buttonOpacity,
       });
+      NativeChatStore.saveHideButton(false);
     }
     this.layout();
     this.element("launcher").focus({ preventScroll: true });

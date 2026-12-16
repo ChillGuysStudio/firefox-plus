@@ -102,6 +102,15 @@ add_task(function test_appearance_defaults_and_persistence() {
   );
   NativeChatStore.saveSelectOnHover(false);
   Assert.equal(NativeChatStore.getSelectOnHover(), false);
+  Assert.equal(NativeChatStore.getHideButton(), false);
+  NativeChatStore.saveHideButton(true);
+  Assert.equal(NativeChatStore.getHideButton(), true);
+  Assert.equal(
+    Services.prefs.getBoolPref("browser.nativeChat.hideButton"),
+    true
+  );
+  NativeChatStore.saveHideButton(false);
+  Assert.equal(NativeChatStore.getHideButton(), false);
   Assert.deepEqual(NativeChatStore.getQuickAnswerSettings(), {
     quadClick: true,
     autoSelect: true,
