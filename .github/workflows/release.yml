@@ -1,4 +1,4 @@
-name: Release Firefox Plus
+name: Release Firefox
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version tag (e.g. v1.0.0)"
+        description: "Release version tag (e.g. v1.0.1)"
         required: true
-        default: "v1.0.0"
+        default: "v1.0.1"
 
 permissions:
   contents: write
@@ -60,6 +60,7 @@ jobs:
         run: |
           cat > mozconfig <<'EOF'
           ac_add_options --enable-artifact-builds
+          ac_add_options --with-branding=browser/branding/official
           EOF
 
       - name: Bootstrap artifact build
@@ -108,6 +109,7 @@ jobs:
         run: |
           cat > mozconfig <<'EOF'
           ac_add_options --enable-artifact-builds
+          ac_add_options --with-branding=browser/branding/official
           ac_add_options --target=aarch64-apple-darwin
           EOF
 
@@ -129,7 +131,7 @@ jobs:
           tar -C "$(dirname "$APP_DIR")" -cf macos-app.tar "$APP_NAME"
           ./mach repackage dmg \
             --input macos-app.tar \
-            --output "release-assets/firefox-plus-${{ needs.meta.outputs.version }}-macos-arm64.dmg" \
+            --output "release-assets/firefox-${{ needs.meta.outputs.version }}-macos-arm64.dmg" \
             --compression lzma
           ls -lh release-assets
 
@@ -162,6 +164,7 @@ jobs:
         run: |
           @"
           ac_add_options --enable-artifact-builds
+          ac_add_options --with-branding=browser/branding/official
           ac_add_options --target=x86_64-pc-windows-msvc
           "@ | Set-Content -Encoding ascii mozconfig
 
@@ -191,11 +194,11 @@ jobs:
           $ver = "${{ needs.meta.outputs.version }}"
           $zip = Get-ChildItem obj-*\dist\firefox-*.win64.zip | Select-Object -First 1
           if ($zip) {
-            Copy-Item $zip.FullName "release-assets\firefox-plus-$ver-windows-x64.zip"
+            Copy-Item $zip.FullName "release-assets\firefox-$ver-windows-x64.zip"
           }
           $exe = Get-ChildItem obj-*\dist\install\sea\firefox-*.installer.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($exe) {
-            Copy-Item $exe.FullName "release-assets\firefox-plus-$ver-windows-x64-setup.exe"
+            Copy-Item $exe.FullName "release-assets\firefox-$ver-windows-x64-setup.exe"
           }
           Get-ChildItem release-assets
 
@@ -229,15 +232,15 @@ jobs:
           TAG="${{ needs.meta.outputs.tag }}"
           VER="${{ needs.meta.outputs.version }}"
           cat > release-notes.md <<EOF
-          ## Firefox Plus ${TAG}
+          ## Firefox ${TAG}
 
           ### Downloads
-          - **Windows (x64):** extract \`firefox-plus-${VER}-windows-x64.zip\` and run \`firefox\\firefox.exe\`
-          - **macOS (Apple Silicon / ARM64):** open \`firefox-plus-${VER}-macos-arm64.dmg\` and drag \`Nightly.app\` to Applications
-            - *Unsigned build:* run \`xattr -cr "/Applications/Nightly.app"\` once if Gatekeeper blocks launch.
-          - **Ubuntu / Debian (x64):** \`sudo apt install ./firefox-plus_${VER}_amd64.deb\`
-          - **Fedora (x64):** \`sudo dnf install ./firefox-plus-${VER}-1.x86_64.rpm\`
-          - **Other Linux (x64):** extract \`firefox-plus-${VER}-linux-x86_64.tar.xz\` and run \`./firefox-plus/firefox\`
+          - **Windows (x64):** extract \`firefox-${VER}-windows-x64.zip\` and run \`firefox\\firefox.exe\`
+          - **macOS (Apple Silicon / ARM64):** open \`firefox-${VER}-macos-arm64.dmg\` and drag \`Firefox.app\` to Applications
+            - *Unsigned build:* run \`xattr -cr "/Applications/Firefox.app"\` once if Gatekeeper blocks launch.
+          - **Ubuntu / Debian (x64):** \`sudo apt install ./firefox_${VER}_amd64.deb\`
+          - **Fedora (x64):** \`sudo dnf install ./firefox-${VER}-1.x86_64.rpm\`
+          - **Other Linux (x64):** extract \`firefox-${VER}-linux-x86_64.tar.xz\` and run \`./firefox/firefox\`
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -245,6 +248,6 @@ jobs:
             gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" release-assets/* \
-              --title "Firefox Plus ${TAG}" \
+              --title "Firefox ${TAG}" \
               --notes-file release-notes.md
           fi
