@@ -1,0 +1,282 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Quiz</title>
+<style>
+  .accesshide, .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  :root { scroll-behavior: smooth; }
+  .d-none { display: none; }
+  .que { margin: 0 0 24px; }
+  .drop { display: inline-block; min-width: 80px; border: 1px solid #888; }
+  .ddarea .droparea { position: relative; display: inline-block; }
+  .ddarea img.dropbackground { width: 300px; border: 1px solid #000; display: block; }
+  .dropzone { position: absolute; width: 60px; height: 20px; border: 1px dashed red; }
+  .marker { display: inline-block; padding: 4px 8px; background: #fd0; cursor: move; user-select: none; }
+  .droparea .marker { position: absolute; }
+  .tox-tinymce iframe { width: 400px; height: 80px; }
+</style>
+</head>
+<body>
+<form id="responseform">
+
+<div class="que description" id="question-1-0">
+  <div class="info"><h3 class="no"><span class="qno">i</span></h3></div>
+  <div class="content"><div class="formulation"><p>Answer every question.</p></div></div>
+</div>
+
+<div class="que multichoice" id="question-1-1">
+  <div class="info"><h3 class="no">Question <span class="qno">1</span></h3></div>
+  <div class="content"><div class="formulation">
+    <h4 class="accesshide">Question text</h4>
+    <div class="qtext"><p>Which city is the capital of Australia?</p></div>
+    <fieldset><div class="answer">
+      <div class="r0"><input type="radio" name="q1:1_answer" value="0" id="q1:1_answer0" aria-labelledby="q1:1_answer0_label"><div id="q1:1_answer0_label"><span class="answernumber">a. </span><div>Sydney</div></div></div>
+      <div class="r1"><input type="radio" name="q1:1_answer" value="1" id="q1:1_answer1" aria-labelledby="q1:1_answer1_label"><div id="q1:1_answer1_label"><span class="answernumber">b. </span><div>Melbourne</div></div></div>
+      <div class="r0"><input type="radio" name="q1:1_answer" value="2" id="q1:1_answer2" aria-labelledby="q1:1_answer2_label"><div id="q1:1_answer2_label"><span class="answernumber">c. </span><div>Canberra</div></div></div>
+      <div class="r1"><input type="radio" name="q1:1_answer" value="3" id="q1:1_answer3" aria-labelledby="q1:1_answer3_label"><div id="q1:1_answer3_label"><span class="answernumber">d. </span><div>Perth</div></div></div>
+      <div class="qtype_multichoice_clearchoice visually-hidden"><input type="radio" name="q1:1_answer" value="-1" id="q1:1_answer-1"><label for="q1:1_answer-1">Clear my choice</label></div>
+    </div></fieldset>
+  </div></div>
+</div>
+
+<div class="que multichoice" id="question-1-2">
+  <div class="info"><h3 class="no">Question <span class="qno">2</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>Which of these numbers are prime?</p></div>
+    <fieldset><div class="answer">
+      <div class="r0"><input type="hidden" name="q1:2_choice0" value="0"><input type="checkbox" name="q1:2_choice0" value="1" id="q1:2_choice0" aria-labelledby="q1:2_choice0_label"><div id="q1:2_choice0_label"><span class="answernumber">a. </span>9</div></div>
+      <div class="r1"><input type="hidden" name="q1:2_choice1" value="0"><input type="checkbox" name="q1:2_choice1" value="1" id="q1:2_choice1" aria-labelledby="q1:2_choice1_label"><div id="q1:2_choice1_label"><span class="answernumber">b. </span>15</div></div>
+      <div class="r0"><input type="hidden" name="q1:2_choice2" value="0"><input type="checkbox" name="q1:2_choice2" value="1" id="q1:2_choice2" aria-labelledby="q1:2_choice2_label"><div id="q1:2_choice2_label"><span class="answernumber">c. </span>2</div></div>
+      <div class="r1"><input type="hidden" name="q1:2_choice3" value="0"><input type="checkbox" name="q1:2_choice3" value="1" id="q1:2_choice3" aria-labelledby="q1:2_choice3_label"><div id="q1:2_choice3_label"><span class="answernumber">d. </span>11</div></div>
+    </div></fieldset>
+  </div></div>
+</div>
+
+<div class="que truefalse" id="question-1-3">
+  <div class="info"><h3 class="no">Question <span class="qno">3</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>The Earth orbits the Sun.</p></div>
+    <fieldset><div class="answer">
+      <div class="r0"><input type="radio" name="q1:3_answer" value="1" id="q1:3_answertrue" aria-labelledby="q1:3_answertrue_label"><div id="q1:3_answertrue_label">True</div></div>
+      <div class="r1"><input type="radio" name="q1:3_answer" value="0" id="q1:3_answerfalse" aria-labelledby="q1:3_answerfalse_label"><div id="q1:3_answerfalse_label">False</div></div>
+    </div></fieldset>
+  </div></div>
+</div>
+
+<div class="que shortanswer" id="question-1-4">
+  <div class="info"><h3 class="no">Question <span class="qno">4</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>What is the chemical symbol for gold?</p></div>
+    <div class="ablock"><label for="q1:4_answer">Answer:</label> <input type="text" name="q1:4_answer" id="q1:4_answer" size="30"></div>
+  </div></div>
+</div>
+
+<div class="que numerical" id="question-1-5">
+  <div class="info"><h3 class="no">Question <span class="qno">5</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>What is 6 × 7?</p></div>
+    <div class="ablock"><label for="q1:5_answer">Answer:</label> <input type="text" name="q1:5_answer" id="q1:5_answer" size="30"></div>
+  </div></div>
+</div>
+
+<div class="que essay" id="question-1-6">
+  <div class="info"><h3 class="no">Question <span class="qno">6</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>Explain the difference between weather and climate.</p></div>
+    <div class="ablock"><div class="answer"><textarea name="q1:6_answer" id="q1:6_answer_id" rows="5" cols="60"></textarea></div></div>
+  </div></div>
+</div>
+
+<div class="que match" id="question-1-7">
+  <div class="info"><h3 class="no">Question <span class="qno">7</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>Match each country with its capital.</p></div>
+    <table class="answer"><tbody>
+      <tr class="r0"><td class="text"><p>France</p></td><td class="control"><label class="accesshide" for="menuq1:7_sub0">Answer 1</label><select id="menuq1:7_sub0" name="q1:7_sub0"><option value="0" selected>Choose...</option><option value="1">Ottawa</option><option value="2">Paris</option></select></td></tr>
+      <tr class="r1"><td class="text"><p>Canada</p></td><td class="control"><label class="accesshide" for="menuq1:7_sub1">Answer 2</label><select id="menuq1:7_sub1" name="q1:7_sub1"><option value="0" selected>Choose...</option><option value="1">Ottawa</option><option value="2">Paris</option></select></td></tr>
+    </tbody></table>
+  </div></div>
+</div>
+
+<div class="que gapselect" id="question-1-8">
+  <div class="info"><h3 class="no">Question <span class="qno">8</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>The largest planet is <span class="control group1"><label class="accesshide" for="q1:8_p1">Blank 1</label><select id="q1:8_p1" name="q1:8_p1" class="place1"><option value="">&nbsp;</option><option value="1">Jupiter</option><option value="2">Mars</option></select></span>.</p></div>
+  </div></div>
+</div>
+
+<div class="que ddwtos" id="question-1-9">
+  <div class="info"><h3 class="no">Question <span class="qno">9</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>The <span class="drop active group1 place1" tabindex="0">&nbsp;</span> flows through Egypt and the <span class="drop active group1 place2" tabindex="0">&nbsp;</span> flows through Vienna.</p></div>
+    <div class="answercontainer"><span class="draghome choice1 group1">Danube</span> <span class="draghome choice2 group1">Nile</span></div>
+    <div class="drags"><input type="hidden" name="q1:9_p1" value="0" class="placeinput place1 group1"><input type="hidden" name="q1:9_p2" value="0" class="placeinput place2 group1"></div>
+  </div></div>
+</div>
+
+<div class="que multianswer" id="question-1-10">
+  <div class="info"><h3 class="no">Question <span class="qno">10</span></h3></div>
+  <div class="content"><div class="formulation">
+    <p>The capital of Italy is <span class="subquestion"><label class="subq accesshide" for="q1:10_sub1_answer">Answer</label><input type="text" name="q1:10_sub1_answer" id="q1:10_sub1_answer" size="8"></span>.
+    Two plus two equals <span class="subquestion"><label class="subq accesshide" for="q1:10_sub2_answer">Answer</label><select name="q1:10_sub2_answer" id="q1:10_sub2_answer"><option value=""></option><option value="0">3</option><option value="1">4</option><option value="2">5</option></select></span>.</p>
+    <p>The planet closest to the Sun is:</p>
+    <div class="subquestion"><div class="answer">
+      <div class="r0"><input type="radio" name="q1:10_sub3_answer" value="0" id="q1:10_sub3_answer_0"><label for="q1:10_sub3_answer_0">Mercury</label></div>
+      <div class="r1"><input type="radio" name="q1:10_sub3_answer" value="1" id="q1:10_sub3_answer_1"><label for="q1:10_sub3_answer_1">Venus</label></div>
+    </div></div>
+  </div></div>
+</div>
+
+<div class="que ordering" id="question-1-11">
+  <div class="info"><h3 class="no">Question <span class="qno">11</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>Put these events in order, oldest first.</p></div>
+    <div class="ablock"><div class="answer ordering">
+      <ul class="sortablelist" id="ordering_list_11">
+        <li class="sortableitem" id="ordering_item_moon"><div data-itemcontent>Moon landing</div><span data-action="move-backward" role="button">Move up</span></li>
+        <li class="sortableitem" id="ordering_item_revolution"><div data-itemcontent>French Revolution</div><span data-action="move-backward" role="button">Move up</span></li>
+        <li class="sortableitem" id="ordering_item_carta"><div data-itemcontent>Magna Carta</div><span data-action="move-backward" role="button">Move up</span></li>
+      </ul>
+    </div></div>
+    <input type="hidden" name="q1:11_response_11" value="ordering_item_moon,ordering_item_revolution,ordering_item_carta">
+  </div></div>
+</div>
+
+<div class="que ddimageortext" id="question-1-12">
+  <div class="info"><h3 class="no">Question <span class="qno">12</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>Drag the label onto the volcano.</p></div>
+    <div class="ddarea">
+      <div class="droparea">
+        <img class="dropbackground" alt="Map" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='400'><rect width='600' height='400' fill='%23cde'/><path d='M100 380 L200 200 L300 380 Z' fill='%23843'/></svg>">
+        <div class="dropzones"><div class="dropzone group1 place1" tabindex="0" style="left: 70px; top: 80px;"></div></div>
+      </div>
+      <div class="draghomes"><div class="draghome choice1 group1">Volcano</div><div class="draghome choice2 group1">Ocean</div></div>
+    </div>
+    <input type="hidden" class="placeinput place1 group1" name="q1:12_p1" value="">
+  </div></div>
+</div>
+
+<div class="que ddmarker" id="question-1-13">
+  <div class="info"><h3 class="no">Question <span class="qno">13</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>Place the marker on the red dot.</p></div>
+    <div class="ddarea">
+      <div class="droparea">
+        <img class="dropbackground" alt="Field" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='400'><rect width='600' height='400' fill='%23efe'/><circle cx='320' cy='210' r='12' fill='%23c00'/></svg>">
+      </div>
+      <div class="draghomes"><span class="marker choice1" tabindex="0"><span class="markertext">OU</span></span></div>
+      <div class="dd-original d-none"><span class="marker choice1"><span class="markertext">OU</span></span></div>
+    </div>
+    <div class="ddform"><input type="hidden" class="choices choice1 noofdrags1" name="q1:13_c1" value=""></div>
+  </div></div>
+</div>
+
+<div class="que essay" id="question-1-14">
+  <div class="info"><h3 class="no">Question <span class="qno">14</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>Describe a safe experiment.</p></div>
+    <div class="answer">
+      <div class="tox tox-tinymce"><iframe id="q1:14_answer_id_ifr" srcdoc="<body contenteditable='true'><p><br></p></body>"></iframe></div>
+      <textarea name="q1:14_answer" id="q1:14_answer_id" style="display: none"></textarea>
+    </div>
+  </div></div>
+</div>
+
+<div class="que multichoice" id="question-1-15">
+  <div class="info"><h3 class="no">Question <span class="qno">15</span></h3></div>
+  <div class="content"><div class="formulation">
+    <div class="qtext"><p>This question is already finished.</p></div>
+    <div class="answer">
+      <div class="r0"><input type="radio" name="q1:15_answer" value="0" id="q1:15_answer0" disabled checked><label for="q1:15_answer0">Yes</label></div>
+      <div class="r1"><input type="radio" name="q1:15_answer" value="1" id="q1:15_answer1" disabled><label for="q1:15_answer1">No</label></div>
+    </div>
+  </div></div>
+</div>
+
+</form>
+<script>
+  window.changed = new Set();
+  document.addEventListener("change", event => window.changed.add(event.target.name));
+
+  const ddwtos = document.getElementById("question-1-9");
+  const items = [...ddwtos.querySelectorAll(".answercontainer .draghome")];
+  let moving = false;
+  ddwtos.addEventListener("keydown", event => {
+    const drop = event.target.closest(".drop");
+    const step = { 32: 1, 37: -1 }[event.keyCode];
+    if (!drop || !step || moving) {
+      return;
+    }
+    event.preventDefault();
+    moving = true;
+    ddwtos.dataset.presses = Number(ddwtos.dataset.presses ?? 0) + 1;
+    const place = drop.className.match(/place(\d+)/)[1];
+    const input = ddwtos.querySelector(`input.place${place}`);
+    const count = items.length + 1;
+    const next = (Number(input.value) + step + count) % count;
+    input.value = String(next);
+    drop.classList.add("beingdragged");
+    setTimeout(() => {
+      drop.textContent = next ? items[next - 1].textContent : "\u00a0";
+      drop.classList.remove("beingdragged");
+      moving = false;
+    }, 200);
+  });
+
+  const ordering = document.getElementById("question-1-11");
+  const list = ordering.querySelector(".sortablelist");
+  ordering.addEventListener("click", event => {
+    const item = event.target.closest('[data-action="move-backward"]')?.closest("li");
+    if (!item?.previousElementSibling) {
+      return;
+    }
+    item.previousElementSibling.before(item);
+    list.dataset.moves = Number(list.dataset.moves ?? 0) + 1;
+    ordering.querySelector('input[name$="_response_11"]').value = [...list.children]
+      .map(li => li.id)
+      .join(",");
+  });
+
+  const markers = document.getElementById("question-1-13");
+  const background = markers.querySelector("img.dropbackground");
+  const markerInput = markers.querySelector("input.choices");
+  let drag = null;
+  markers.querySelector(".draghomes").addEventListener("mousedown", event => {
+    const marker = event.target.closest(".marker");
+    if (!marker) {
+      return;
+    }
+    event.preventDefault();
+    const rect = marker.getBoundingClientRect();
+    drag = { marker, dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+  });
+  document.addEventListener("mouseup", event => {
+    if (!drag) {
+      return;
+    }
+    const rect = background.getBoundingClientRect();
+    const ratio = background.clientWidth / background.naturalWidth;
+    const left = event.clientX - drag.dx - rect.left - background.clientLeft;
+    const top = event.clientY - drag.dy - rect.top - background.clientTop;
+    const placed = drag.marker.cloneNode(true);
+    placed.style.left = `${left + background.clientLeft}px`;
+    placed.style.top = `${top + background.clientTop}px`;
+    placed.addEventListener("keydown", keyEvent => {
+      if (keyEvent.key === "Escape") {
+        placed.remove();
+        markerInput.value = "";
+      }
+    });
+    markers.querySelector(".droparea").append(placed);
+    markerInput.value = [markerInput.value, `${Math.round(left / ratio)},${Math.round(top / ratio)}`]
+      .filter(Boolean)
+      .join(";");
+    markers.dataset.drags = Number(markers.dataset.drags ?? 0) + 1;
+    markers.dataset.dropped = `${Math.round(left / ratio)},${Math.round(top / ratio)}`;
+    drag = null;
+  });
+</script>
+</body>
+</html>

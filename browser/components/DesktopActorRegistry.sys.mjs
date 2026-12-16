@@ -744,6 +744,23 @@ let JSWINDOWACTORS = {
     safeForUntrustedWebProcess: true,
   },
 
+  NativeChatQuiz: {
+    parent: {
+      esModuleURI:
+        "moz-src:///browser/components/nativechat/NativeChatQuizParent.sys.mjs",
+    },
+    child: {
+      esModuleURI:
+        "moz-src:///browser/components/nativechat/NativeChatQuizChild.sys.mjs",
+      events: {
+        click: { capture: true, mozSystemGroup: true },
+      },
+    },
+    allFrames: true,
+    messageManagerGroups: ["browsers"],
+    safeForUntrustedWebProcess: true,
+  },
+
   PageAssist: {
     parent: {
       esModuleURI:

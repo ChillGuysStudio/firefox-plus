@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Any quiz</title>
+<style>
+  :focus { outline: 4px solid red; }
+  .fancy input { opacity: 0; position: absolute; width: 1px; height: 1px; }
+  [role="radio"] { display: inline-block; padding: 4px 8px; border: 1px solid gray; cursor: pointer; }
+  [role="radio"][aria-checked="true"] { background: gold; }
+</style>
+</head>
+<body>
+<input type="search" placeholder="Search the site">
+<h1>Geography test</h1>
+<p>1. What is the capital of France?</p>
+<label><input type="radio" name="capital" value="berlin"> Berlin</label>
+<label><input type="radio" name="capital" value="paris"> Paris</label>
+<label><input type="radio" name="capital" value="rome"> Rome</label>
+<p>2. Which are oceans?</p>
+<label class="fancy"><input type="checkbox" id="pacific"><span>Pacific</span></label>
+<label class="fancy"><input type="checkbox" id="sahara"><span>Sahara</span></label>
+<label class="fancy"><input type="checkbox" id="atlantic"><span>Atlantic</span></label>
+<p>3. Longest river in Africa: <input type="text" id="river" aria-label="Longest river in Africa"></p>
+<p>4. Continent of Japan:
+<select id="continent" aria-label="Continent of Japan">
+  <option value="">Choose...</option>
+  <option value="eu">Europe</option>
+  <option value="as">Asia</option>
+</select></p>
+<p>5. Is the Earth round?</p>
+<div role="radiogroup">
+  <div role="radio" aria-checked="false" id="yes">Yes</div>
+  <div role="radio" aria-checked="false" id="no">No</div>
+</div>
+<script>
+  for (const radio of document.querySelectorAll('[role="radio"]')) {
+    radio.addEventListener("click", () => {
+      for (const other of document.querySelectorAll('[role="radio"]')) {
+        other.setAttribute("aria-checked", String(other === radio));
+      }
+    });
+  }
+</script>
+</body>
+</html>
