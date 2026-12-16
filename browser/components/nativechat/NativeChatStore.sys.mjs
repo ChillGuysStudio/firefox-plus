@@ -171,6 +171,14 @@ export const NativeChatStore = {
     Services.prefs.setBoolPref(`${PREF}selectOnHover`, Boolean(enabled));
   },
 
+  getHideButton() {
+    return Services.prefs.getBoolPref(`${PREF}hideButton`, false);
+  },
+
+  saveHideButton(hidden) {
+    Services.prefs.setBoolPref(`${PREF}hideButton`, Boolean(hidden));
+  },
+
   getQuickAnswerSettings() {
     return {
       quadClick: Services.prefs.getBoolPref(

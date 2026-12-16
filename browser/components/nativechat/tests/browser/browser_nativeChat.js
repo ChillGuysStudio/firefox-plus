@@ -761,3 +761,88 @@ add_task(async function test_opencode_provider_settings() {
     }
   });
 });
+
+add_task(async function test_hide_floating_button_alt_c_only() {
+  const saved = Services.prefs.prefHasUserValue("browser.nativeChat.hideButton")
+    ? Services.prefs.getBoolPref("browser.nativeChat.hideButton")
+    : null;
+  Services.prefs.setBoolPref("browser.nativeChat.hideButton", false);
+  try {
+    await withChatWindow({}, async (win, chat) => {
+      const launcher = chat.element("launcher");
+      const panel = chat.element("panel");
+      const checkbox = chat.element("hide-button");
+
+      ok(!launcher.hidden, "Floating button is visible by default");
+      is(
+        checkbox.checked,
+        false,
+        "Hide button checkbox is unchecked by default"
+      );
+
+      await chat.open();
+      await chat.toggleSettings();
+      checkbox.click();
+      is(checkbox.checked, true, "Checkbox toggles on");
+      is(NativeChatStore.getHideButton(), true, "Hide button pref persists");
+      ok(launcher.hidden, "Floating button hides immediately");
+
+      await withChatWindow({}, async (_secondWin, secondChat) => {
+        ok(
+          secondChat.element("launcher").hidden,
+          "Hide button preference syncs to other windows"
+        );
+        is(
+          secondChat.element("hide-button").checked,
+          true,
+          "Checkbox syncs to other windows"
+        );
+      });
+
+      await chat.toggleSettings();
+      chat.close();
+      ok(panel.hidden, "Chat panel closes");
+      ok(launcher.hidden, "Floating button stays hidden after closing chat");
+
+      win.focus();
+      EventUtils.synthesizeKey("c", { altKey: true }, win);
+      await TestUtils.waitForCondition(() => !panel.hidden);
+      ok(
+        launcher.hidden,
+        "Opening chat via Alt+C keeps the floating button hidden"
+      );
+      const tabbox = win.document
+        .getElementById("tabbrowser-tabbox")
+        .getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      Assert.greaterOrEqual(
+        panelRect.left,
+        tabbox.left - 1,
+        "Panel stays within left tabbox edge when button is hidden"
+      );
+      Assert.lessOrEqual(
+        panelRect.right,
+        tabbox.right + 1,
+        "Panel stays within right tabbox edge when button is hidden"
+      );
+
+      EventUtils.synthesizeKey("c", { altKey: true }, win);
+      await TestUtils.waitForCondition(() => panel.hidden);
+      ok(
+        launcher.hidden,
+        "Closing chat via Alt+C keeps the floating button hidden"
+      );
+
+      await chat.resetPosition();
+      ok(!launcher.hidden, "Resetting button position restores visibility");
+      is(checkbox.checked, false, "Resetting clears Hide button checkbox");
+      is(NativeChatStore.getHideButton(), false, "Resetting clears pref");
+    });
+  } finally {
+    if (saved === null) {
+      Services.prefs.clearUserPref("browser.nativeChat.hideButton");
+    } else {
+      Services.prefs.setBoolPref("browser.nativeChat.hideButton", saved);
+    }
+  }
+});
